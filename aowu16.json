@@ -153,7 +153,13 @@
       "jar": "http://oss4liview.moji.com/thd_file/2026/11/27/0213f017ffc1b0ffc289883771ca2c5a.jpg;md5;231915407140da7d4319728bf4266174"
     }
   ],
-  "lives": [],
+  "lives": [
+    {
+      "name": "自家直播",
+      "type": 0,
+      "url": "https://manyingtv.github.io/zijia-iptv/result.m3u"
+    }
+  ],
   "parses": [
     {
       "name": "解析",

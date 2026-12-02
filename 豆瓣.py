@@ -224,11 +224,33 @@ class Spider(_BaseSpider):
     def homeContent(self, filter=True):
         classes = [{'type_id': tid, 'type_name': CATE_NAME[tid]}
                    for tid in CATE_ORDER]
-        # 首页：前 10 条电影、后 10 条剧集，都按时间排（新片在前）
-        movies = self._hot('movie_hot', 1, {}, force_sort='time')
-        shows = self._hot('tv_hot', 1, {}, force_sort='time')
+        # 首页：前 10 条电影、后 10 条剧集，都按时间排（新片在前）；
+        # 只上国内的：电影取华语，剧集取国产剧掺港剧（2:1），
+        # 国外片不上首页（分类页不受影响）
+        movies = self._hot('movie_hot', 1, {'tag': '华语'},
+                           force_sort='time')
+        guo = self._hot('tv_hot', 1, {'tag': '国产剧'},
+                        force_sort='time')
+        gang = self._hot('tv_hot', 1, {'tag': '港剧'},
+                         force_sort='time')
+        shows, seen = [], set()
+        gi = hi = 0
+        while len(shows) < 10 and (gi < len(guo) or hi < len(gang)):
+            for _ in range(2):
+                if gi < len(guo) and len(shows) < 10:
+                    v = guo[gi]
+                    gi += 1
+                    if v['vod_name'] not in seen:
+                        seen.add(v['vod_name'])
+                        shows.append(v)
+            if hi < len(gang) and len(shows) < 10:
+                v = gang[hi]
+                hi += 1
+                if v['vod_name'] not in seen:
+                    seen.add(v['vod_name'])
+                    shows.append(v)
         return {'class': classes, 'filters': _filters(),
-                'list': movies[:10] + shows[:10]}
+                'list': movies[:10] + shows}
 
     def homeVideoContent(self):
         return {'list': self.homeContent(False)['list']}

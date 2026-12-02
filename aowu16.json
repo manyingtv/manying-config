@@ -1,1 +1,200 @@
-{"spider":"https://nos.netease.com/vcloud-statistic/nrtc/afff07ba-f997-427e-a4af-f4ccad891f78.png;md5;ae34b27a6f05ce1dbc413f1615ab1960","logo":"https://file.icve.com.cn/file_doc/945/35/EC508FBD046D33EC4832BB76B63B6C94.gif","danmaku":"http://127.0.0.1:2525/danmu?name={name}&epid={episode}","wallpaper":"http://127.0.0.1:9978/proxy?do=AowuWapper&mode=2","sites":[{"key":"Douban","name":"🔥┃豆瓣┃推荐","type":3,"api":"./豆瓣.py","searchable":0,"quickSearch":0,"changeable":1},{"name":"🔆┃橘汁┃快速","key":"Juzhi","type":3,"api":"csp_JuzhiAmns","searchable":1,"quickSearch":1,"changeable":1,"ext":"Juzhi"},{"name":"🔆┃热播┃快速","key":"Rbys","type":3,"api":"csp_RbysAmns","searchable":1,"quickSearch":1,"changeable":1,"ext":"Rbys"},{"name":"🔆┃杜北┃快速","key":"Dubk","type":3,"api":"csp_DubkAmns","searchable":1,"quickSearch":1,"changeable":1,"ext":"Dubk"},{"name":"🔆┃荐片┃快速","key":"JPian","type":3,"api":"csp_JPianAmns","searchable":1,"quickSearch":1,"changeable":1,"ext":"JPian"},{"name":"🚀┃韩剧┃秒播","key":"Hxq","type":3,"api":"csp_HxqAmns","searchable":1,"quickSearch":1,"changeable":1},{"name":"🚀┃瓜子┃秒播","key":"Guazi","type":3,"api":"csp_GuaziAmns","searchable":1,"quickSearch":1,"changeable":1,"ext":"Guazi"},{"name":"🚀┃金牌┃秒播","key":"JinPai","type":3,"api":"csp_JinPaiAmns","searchable":1,"quickSearch":1,"changeable":1},{"name":"🚀┃秋天┃秒播","key":"NewGrV2","type":3,"api":"csp_NewGrV2Amns","searchable":1,"quickSearch":1,"changeable":1,"ext":"NewGrV2"},{"api":"https://lzizy.net/api.php/provide/vod/from/lzm3u8/","filterable":0,"key":"liangzi_kuai","name":"量子(最快)","quickSearch":1,"searchable":1,"type":1},{"key":"WexAiYueYue","name":"💥闪电┃秒播💥","type":3,"api":"csp_WexAiYueYueGuard","searchable":1,"quickSearch":1,"changeable":0,"jar":"http://oss4liview.moji.com/thd_file/2026/11/27/0213f017ffc1b0ffc289883771ca2c5a.jpg;md5;231915407140da7d4319728bf4266174"},{"key":"WexAiWenCai","name":"💥文才┃秒播💥","type":3,"api":"csp_WexAiWenCaiGuard","searchable":1,"quickSearch":1,"changeable":0,"jar":"http://oss4liview.moji.com/thd_file/2026/11/27/0213f017ffc1b0ffc289883771ca2c5a.jpg;md5;231915407140da7d4319728bf4266174"},{"key":"WexFengYe4K","name":"💥小枫┃秒播💥","type":3,"api":"csp_WexFengYe4KGuard","searchable":1,"quickSearch":1,"changeable":0,"jar":"http://oss4liview.moji.com/thd_file/2026/11/27/0213f017ffc1b0ffc289883771ca2c5a.jpg;md5;231915407140da7d4319728bf4266174"},{"key":"WexAiBoBo","name":"🎇伯伯┃秒播🎇","type":3,"api":"csp_WexAiBoBoGuard","searchable":1,"quickSearch":1,"changeable":0,"jar":"http://oss4liview.moji.com/thd_file/2026/11/27/0213f017ffc1b0ffc289883771ca2c5a.jpg;md5;231915407140da7d4319728bf4266174"}],"lives":[{"name":"自家直播","type":0,"url":"https://manyingtv.github.io/zijia-iptv/result.m3u"}],"parses":[{"name":"解析","type":0,"url":"https://free.maccms.xyz?url="},{"name":"真帅","type":0,"url":"https://jx.77flv.cc/?url="}],"doh":[{"name":"阿里","url":"https://dns.alidns.com/dns-query","ips":["223.5.5.5","223.6.6.6","2400:3200::1"]},{"name":"腾讯","url":"https://doh.pub/dns-query","ips":["119.29.29.29","119.28.28.28","2402:4e00::"]},{"name":"360","url":"https://doh.360.cn/dns-query","ips":["101.226.4.6","218.30.118.6"]},{"name":"Cloudflare","url":"https://cloudflare-dns.com/dns-query","ips":["1.1.1.1","1.0.0.1","2606:4700:4700::1111","2606:4700:4700::1001"]},{"name":"Google","url":"https://dns.google/dns-query","ips":["8.8.8.8","8.8.4.4"]}],"rules":[{"name":"cl","hosts":["magnet"],"regex":["最 新","直 播","更 新"]},{"name":"火山嗅探","hosts":["huoshan.com"],"regex":["item_id="]},{"name":"抖音嗅探","hosts":["douyin.com"],"regex":["is_play_url="]}]}
+{
+  "spider": "https://nos.netease.com/vcloud-statistic/nrtc/afff07ba-f997-427e-a4af-f4ccad891f78.png;md5;ae34b27a6f05ce1dbc413f1615ab1960",
+  "logo": "https://file.icve.com.cn/file_doc/945/35/EC508FBD046D33EC4832BB76B63B6C94.gif",
+  "danmaku": "http://127.0.0.1:2525/danmu?name={name}&epid={episode}",
+  "wallpaper": "http://127.0.0.1:9978/proxy?do=AowuWapper&mode=2",
+  "sites": [
+    {
+      "key": "Douban",
+      "name": "🔥┃豆瓣┃推荐",
+      "type": 3,
+      "api": "./豆瓣.py",
+      "searchable": 0,
+      "quickSearch": 0,
+      "changeable": 1
+    },
+    {
+      "name": "🔆┃橘汁┃快速",
+      "key": "Juzhi",
+      "type": 3,
+      "api": "csp_JuzhiAmns",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1,
+      "ext": "Juzhi"
+    },
+    {
+      "name": "🔆┃热播┃快速",
+      "key": "Rbys",
+      "type": 3,
+      "api": "csp_RbysAmns",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1,
+      "ext": "Rbys"
+    },
+    {
+      "name": "🔆┃杜北┃快速",
+      "key": "Dubk",
+      "type": 3,
+      "api": "csp_DubkAmns",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1,
+      "ext": "Dubk"
+    },
+    {
+      "name": "🔆┃荐片┃快速",
+      "key": "JPian",
+      "type": 3,
+      "api": "csp_JPianAmns",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1,
+      "ext": "JPian"
+    },
+    {
+      "name": "🚀┃韩剧┃秒播",
+      "key": "Hxq",
+      "type": 3,
+      "api": "csp_HxqAmns",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    },
+    {
+      "name": "🚀┃瓜子┃秒播",
+      "key": "Guazi",
+      "type": 3,
+      "api": "csp_GuaziAmns",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1,
+      "ext": "Guazi"
+    },
+    {
+      "name": "🚀┃金牌┃秒播",
+      "key": "JinPai",
+      "type": 3,
+      "api": "csp_JinPaiAmns",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    },
+    {
+      "name": "🚀┃秋天┃秒播",
+      "key": "NewGrV2",
+      "type": 3,
+      "api": "csp_NewGrV2Amns",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1,
+      "ext": "NewGrV2"
+    },
+    {
+      "api": "https://lzizy.net/api.php/provide/vod/from/lzm3u8/",
+      "filterable": 0,
+      "key": "liangzi_kuai",
+      "name": "量子(最快)",
+      "quickSearch": 1,
+      "searchable": 1,
+      "type": 1
+    }
+  ],
+  "lives": [
+    {
+      "name": "自家直播",
+      "type": 0,
+      "url": "https://manyingtv.github.io/zijia-iptv/result.m3u"
+    }
+  ],
+  "parses": [
+    {
+      "name": "解析",
+      "type": 0,
+      "url": "https://free.maccms.xyz?url="
+    },
+    {
+      "name": "真帅",
+      "type": 0,
+      "url": "https://jx.77flv.cc/?url="
+    }
+  ],
+  "doh": [
+    {
+      "name": "阿里",
+      "url": "https://dns.alidns.com/dns-query",
+      "ips": [
+        "223.5.5.5",
+        "223.6.6.6",
+        "2400:3200::1"
+      ]
+    },
+    {
+      "name": "腾讯",
+      "url": "https://doh.pub/dns-query",
+      "ips": [
+        "119.29.29.29",
+        "119.28.28.28",
+        "2402:4e00::"
+      ]
+    },
+    {
+      "name": "360",
+      "url": "https://doh.360.cn/dns-query",
+      "ips": [
+        "101.226.4.6",
+        "218.30.118.6"
+      ]
+    },
+    {
+      "name": "Cloudflare",
+      "url": "https://cloudflare-dns.com/dns-query",
+      "ips": [
+        "1.1.1.1",
+        "1.0.0.1",
+        "2606:4700:4700::1111",
+        "2606:4700:4700::1001"
+      ]
+    },
+    {
+      "name": "Google",
+      "url": "https://dns.google/dns-query",
+      "ips": [
+        "8.8.8.8",
+        "8.8.4.4"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "name": "cl",
+      "hosts": [
+        "magnet"
+      ],
+      "regex": [
+        "最 新",
+        "直 播",
+        "更 新"
+      ]
+    },
+    {
+      "name": "火山嗅探",
+      "hosts": [
+        "huoshan.com"
+      ],
+      "regex": [
+        "item_id="
+      ]
+    },
+    {
+      "name": "抖音嗅探",
+      "hosts": [
+        "douyin.com"
+      ],
+      "regex": [
+        "is_play_url="
+      ]
+    }
+  ]
+}

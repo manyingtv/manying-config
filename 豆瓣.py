@@ -22,6 +22,7 @@
 HOST = 'https://movie.douban.com'
 PIC_REFERER = '@Referer=https://movie.douban.com/'
 
+import datetime
 import json
 import time
 import urllib.parse
@@ -83,8 +84,11 @@ FILTER_ROWS = {
     },
 }
 REGIONS = ['中国大陆', '中国香港', '中国台湾', '美国', '日本', '韩国', '英国']
-YEARS = [('2020年代', '2020,2026'), ('2010年代', '2010,2019'),
-         ('2000年代', '2000,2009'), ('90年代', '1990,1999')]
+# 年份自动生成：今年往前到 2020 逐年，之后按年代，不用每年改文件
+_THIS_YEAR = datetime.date.today().year
+YEARS = [(str(y), '%d,%d' % (y, y)) for y in range(_THIS_YEAR, 2019, -1)]
+YEARS += [('2010年代', '2010,2019'), ('2000年代', '2000,2009'),
+          ('90年代', '1990,1999')]
 SORTS = [('综合', ''), ('热度', 'T'), ('评分', 'S')]
 SCORES = [('全部', '0,10'), ('9分以上', '9,10'), ('8分以上', '8,10'),
           ('7分以上', '7,10')]
@@ -107,7 +111,7 @@ def _filters():
              'value': [{'n': '全部', 'v': ''}] + _chips([(g, g) for g in cfg['genres']])},
             {'key': 'region', 'name': '地区',
              'value': [{'n': '全部', 'v': ''}] + _chips([(r, r) for r in REGIONS])},
-            {'key': 'year', 'name': '年代',
+            {'key': 'year', 'name': '年份',
              'value': [{'n': '全部', 'v': ''}] + _chips(YEARS)},
         ]
     for tid in ('movie_chart', 'tv_chart'):
@@ -170,7 +174,7 @@ class Spider(_BaseSpider):
 
     # ---------------- 数据源 ----------------
 
-    def _hot(self, tid, pg, extend):
+    def _hot(self, tid, pg, extend, force_sort=''):
         """search_subjects：热门电影 / 热播剧集 / 热播综艺"""
         cfg = HOT_FILTERS[tid]
         start = (int(pg) - 1) * PAGE_SIZE
@@ -178,7 +182,7 @@ class Spider(_BaseSpider):
             sort = (extend or {}).get('sort') or 'recommend'
             tag = cfg['base']
         else:
-            sort = 'recommend'
+            sort = force_sort or 'recommend'
             tag = (extend or {}).get('tag') or cfg['base']
         url = (HOST + '/j/search_subjects?type=%s&tag=%s&sort=%s'
                '&page_limit=%d&page_start=%d'
@@ -220,15 +224,11 @@ class Spider(_BaseSpider):
     def homeContent(self, filter=True):
         classes = [{'type_id': tid, 'type_name': CATE_NAME[tid]}
                    for tid in CATE_ORDER]
-        movies = self._hot('movie_hot', 1, {})
-        shows = self._hot('tv_hot', 1, {})
-        mixed = []
-        for i in range(max(len(movies), len(shows))):
-            if i < len(movies):
-                mixed.append(movies[i])
-            if i < len(shows):
-                mixed.append(shows[i])
-        return {'class': classes, 'filters': _filters(), 'list': mixed[:20]}
+        # 首页：前 10 条电影、后 10 条剧集，都按时间排（新片在前）
+        movies = self._hot('movie_hot', 1, {}, force_sort='time')
+        shows = self._hot('tv_hot', 1, {}, force_sort='time')
+        return {'class': classes, 'filters': _filters(),
+                'list': movies[:10] + shows[:10]}
 
     def homeVideoContent(self):
         return {'list': self.homeContent(False)['list']}

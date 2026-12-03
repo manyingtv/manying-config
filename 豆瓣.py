@@ -15,8 +15,8 @@
 本站只出片单海报，每条 vod_id 为 msearch:片名，点开后由壳按片名
 全网搜索其它站播放，本站自身不提供播放地址。
 角标规则：能看到更新进度的剧集照实显示（更新至X集，全集的
-显示「完结」）；看不到进度的，往年的剧肯定播完了、显示
-「完结」，当年的剧显示总集数「共X集」（去详情现查）；
+显示「完结」）；看不到进度的去详情核对首播日期：超过半年
+的肯定播完了、显示「完结」，半年内的显示总集数「共X集」；
 电影显示评分；没评分的一律不挂角标，不显示 0 分。
 分类（共 7 个）：热门电影 / 热播剧集 / 热播综艺 / 电影筛选 / 电视筛选 /
 电影榜单 / 电视剧榜单，均为豆瓣官方现成榜单与分类，自动更新。
@@ -35,6 +35,7 @@ import datetime
 import hashlib
 import hmac
 import json
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -353,60 +354,79 @@ class Spider(_BaseSpider):
         vod = self._vod(title, '', self._cover(s), remarks=remarks)
         if not remarks or remarks.startswith('评分'):
             # 看不到更新进度的剧集（电影不走这里，仍显示评分）：
-            # 往年的剧肯定早就播完了，直接标「完结」；当年的剧说
-            # 不准，登记下来，整页建完后统一去详情补总集数
-            # 「共X集」。
+            # 登记下来，整页建完后统一去详情核对——首播超过半年
+            # 的肯定播完了、标「完结」；半年内的说不准，标总
+            # 集数「共X集」。
             typ = (raw.get('type') or s.get('type') or s.get('subtype')
                    or raw.get('subtype'))
             is_tv = (typ == 'tv') or (typ is None and (
                 'episodes_info' in raw or 'episodes_info' in s))
-            if is_tv:
+            sid = raw.get('id') or s.get('id')
+            if is_tv and sid:
                 yr = raw.get('year') or s.get('year')
                 try:
                     yr = int(str(yr)[:4])
                 except (TypeError, ValueError):
                     yr = None
-                sid = raw.get('id') or s.get('id')
-                if yr and yr < datetime.date.today().year:
-                    vod['vod_remarks'] = '完结'
-                elif sid:
-                    self._pending.append((str(sid), vod))
+                self._pending.append((str(sid), vod, yr))
         return vod
 
     def _fill_totals(self):
-        """给登记过的剧集补总集数：并发拉详情取 episodes_count，
-        有总数的把角标换成「共X集」；拉不到就维持原角标。"""
+        """给登记过的剧集核对详情：首播日期距今超过半年 -> 「完结」；
+        半年内 -> 有总集数就标「共X集」；详情拉不到时退回按年份
+        判断（往年的标「完结」），再不行维持原角标。"""
         pend, self._pending = self._pending, []
         if not pend:
             return
         sids, seen = [], set()
-        for sid, _vod in pend:
+        for sid, _vod, _yr in pend:
             if sid not in seen:
                 seen.add(sid)
                 sids.append(sid)
 
         def fetch(sid):
-            # 补总集数是锦上添花，超时给短一点，别拖住整页出图
-            d = self._frodo('/v2/tv/%s' % sid, 0, 1, timeout=4)
+            # 补角标是锦上添花，超时给短一点，别拖住整页出图
+            d = self._frodo('/v2/tv/%s' % sid, 0, 1, timeout=4) or {}
             try:
-                return sid, int((d or {}).get('episodes_count') or 0)
+                total = int(d.get('episodes_count') or 0)
             except (TypeError, ValueError):
-                return sid, 0
+                total = 0
+            start = None
+            for p in d.get('pubdate') or []:
+                mm = re.search(r'(\d{4})-(\d{2})-(\d{2})', str(p))
+                if mm:
+                    try:
+                        start = datetime.date(int(mm.group(1)),
+                                              int(mm.group(2)),
+                                              int(mm.group(3)))
+                    except ValueError:
+                        start = None
+                    break
+            return sid, (start, total)
 
-        totals = {}
+        info = {}
         try:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=6) as ex:
-                for sid, tot in ex.map(fetch, sids):
-                    totals[sid] = tot
+                for sid, res in ex.map(fetch, sids):
+                    info[sid] = res
         except Exception:
             for sid in sids:
-                k, tot = fetch(sid)
-                totals[k] = tot
-        for sid, vod in pend:
-            tot = totals.get(sid) or 0
-            if tot > 0:
-                vod['vod_remarks'] = '共%d集' % tot
+                k, res = fetch(sid)
+                info[k] = res
+        today = datetime.date.today()
+        half_year = datetime.timedelta(days=183)
+        for sid, vod, yr in pend:
+            start, total = info.get(sid) or (None, 0)
+            if start is not None:
+                if today - start > half_year:
+                    vod['vod_remarks'] = '完结'
+                elif total > 0:
+                    vod['vod_remarks'] = '共%d集' % total
+            elif yr and yr < today.year:
+                vod['vod_remarks'] = '完结'
+            elif total > 0:
+                vod['vod_remarks'] = '共%d集' % total
 
     def _epi_map(self):
         """片名 -> 集数对照表：从热播剧集前两页借，给不带集数的

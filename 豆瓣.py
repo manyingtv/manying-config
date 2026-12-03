@@ -18,8 +18,8 @@
 能看到更新进度的照实显示（更新至X集，全集的显示「完结」）；
 看不到进度的去详情核对首播日期：超过半年的肯定播完了、
 显示「完结」，半年内的显示总集数「共X集」。电影只显示
-评分；分数是 0 的（新片或打分人太少）照实显示「评分：0」，
-完全没评分字段的条目不挂角标。
+评分；分数是 0 的（新片或打分人太少）跟豆瓣一致显示
+「暂无评分」，完全没评分字段的条目不挂角标。
 分类（共 7 个）：热门电影 / 热播剧集 / 热播综艺 / 电影筛选 / 电视筛选 /
 电影榜单 / 电视剧榜单，均为豆瓣官方现成榜单与分类，自动更新。
 封面图须带豆瓣来源页才给图，vod_pic 尾部已按壳的格式附上。
@@ -351,12 +351,13 @@ class Spider(_BaseSpider):
         except (TypeError, ValueError):
             fv = 0.0
         # 有评分字段但分数是 0（新片/打分人太少，豆瓣还没公布分数）
-        # 照实显示「评分：0」；完全没评分字段的（片单卡之类）不显示
+        # 跟豆瓣自己的显示一致，写「暂无评分」；完全没评分字段的
+        # （片单卡之类）不显示
         has_rating = rating is not None and v is not None
         if fv > 0:
             rate_part = '评分：' + str(v)
         elif has_rating:
-            rate_part = '评分：0'
+            rate_part = '暂无评分'
         else:
             rate_part = ''
         # 集数进度和评分两个都显示，中间用 · 隔开
@@ -524,9 +525,9 @@ class Spider(_BaseSpider):
             if not t:
                 continue
             rate = (s.get('rate') or '').strip()
-            # 分数是 0 的照实显示「评分：0」
+            # 分数是 0 的跟豆瓣一致，显示「暂无评分」
             rk = ('评分：' + rate) if rate and rate not in ('0', '0.0') \
-                else '评分：0'
+                else '暂无评分'
             out.append(self._vod(t, rate, s.get('cover', ''), remarks=rk))
         return out, 0
 

@@ -8,19 +8,16 @@
 })
 ================================================================================
 豆瓣推荐 — 纯 Python / 标准库 hipy 源。
-数据主要走豆瓣公开网页接口 (movie.douban.com/j/)，无 key、无签名；
-榜单分类走豆瓣 frodo 接口的官方榜单（需按 frodo 规则签名）。
+数据走豆瓣官方接口：首页为实时热门清单；热门电影、热播剧集、热播综艺、
+电影榜单、电视剧榜单走豆瓣 frodo 官方榜单/集合（需按 frodo 规则签名）；
+电影筛选、电视筛选走豆瓣公开网页接口 (movie.douban.com/j/)。
 本站只出片单海报，每条 vod_id 为 msearch:片名，点开后由壳按片名
 全网搜索其它站播放，本站自身不提供播放地址。
-分类：周榜（一个入口，进去后切换电影 / 华语剧集 / 全球剧集 / 国内综艺 /
-国外综艺五个榜）/ 电影Top250 / 近期热门（一个入口，进去后切换电影 /
-国产剧 / 综艺 / 英美剧 / 韩剧 / 日剧 / 动画七个榜）/ 热播（一个入口，进去后切换
-电影 / 剧集 / 综艺）/
-电影筛选 / 电视筛选 / 高分电影 / 高分剧集。
-榜单分类带真筛选：Top250 按名次段（全部 / 1-50 / 51-100 / 101-150 / 151-200 /
-201-250）；其余分类均可筛选；结果带 30 分钟内存缓存。
+分类（共 7 个）：热门电影 / 热播剧集 / 热播综艺 / 电影筛选 / 电视筛选 /
+电影榜单 / 电视剧榜单，均为豆瓣官方现成榜单与分类，自动更新。
 封面图须带豆瓣来源页才给图，vod_pic 尾部已按壳的格式附上。
-所有请求单次超时 8 秒，失败返回空表或旧缓存，绝不挂死。
+所有请求单次超时 8 秒，失败重试一次或返回旧缓存，绝不挂死；
+结果带 30 分钟内存缓存。
 ================================================================================
 """
 
@@ -47,123 +44,54 @@ except Exception:  # 本地测试 / 壳注入方式不同时兜底
 PAGE_SIZE = 20
 CACHE_TTL = 1800  # 秒
 
-# 榜单数据走豆瓣 frodo 接口的 subject_collection（官方榜单原数据，
-# 网页 j/ 接口没有对应榜单）；请求需按 frodo 规则签名（hmac-sha1）。
+# 豆瓣 frodo 接口：请求需按 frodo 规则签名（hmac-sha1）
 FRODO_HOST = 'https://frodo.douban.com'
 FRODO_APIKEY = '0dad551ec0f84ed02907ff5c42e8ec70'
 FRODO_SECRET = 'bf7dddc7c9cfe6f7'
-CHART_COLLECTIONS = {
-    'movie_week': 'movie_weekly_best',        # 一周口碑电影榜
-    'tv_week':    'tv_chinese_best_weekly',   # 华语口碑剧集榜
-    'tv_global_week': 'tv_global_best_weekly',    # 全球口碑剧集榜
-    'show_cn_week': 'show_chinese_best_weekly',   # 国内口碑综艺榜
-    'show_global_week': 'show_global_best_weekly',  # 国外口碑综艺榜
-    'movie_top250': 'movie_top250',           # 豆瓣电影 Top250
-    'hot_movie': 'movie_hot',                 # 近期热门电影（官方 30 条）
-    'hot_cn_tv': 'tv_domestic',               # 近期热门国产剧（官方 50 条）
-    'hot_show': 'show_hot',                   # 近期热门综艺（官方全榜）
-    'hot_en_tv': 'tv_american',               # 近期热门英美剧（官方 50 条）
-    'hot_kr_tv': 'tv_korean',                 # 近期热门韩剧
-    'hot_jp_tv': 'tv_japanese',               # 近期热门日剧
-    'hot_anime': 'tv_animation',              # 近期热门动画
+
+# 热播剧集的分类片 -> 豆瓣官方集合（综合就是热播集合本身）
+TV_HOT_COLLECTIONS = {
+    '热门': 'tv_hot',
+    '国产剧': 'tv_domestic',
+    '欧美剧': 'tv_american',
+    '日剧': 'tv_japanese',
+    '韩剧': 'tv_korean',
+    '动画': 'tv_animation',
 }
-
-# 榜单（周榜 + 近期热门）的类型筛选片：只放榜内确实有的类型
-# （按榜单实拉分布定的，榜单更新后个别片可能暂时无结果）；过滤是拿
-# frodo 条目 card_subtitle 第三段的类型在整榜内真过滤，不是摆设。
-CHART_GENRES = {
-    'movie_week': ['剧情', '爱情', '历史', '同性', '犯罪', '奇幻', '冒险', '战争'],
-    'tv_week': ['剧情', '犯罪', '短片', '历史', '战争', '爱情', '喜剧'],
-    'tv_global_week': ['剧情', '动作', '喜剧', '纪录片', '冒险'],
-    'show_cn_week': ['真人秀', '脱口秀'],
-    'show_global_week': ['真人秀', '冒险', '纪录片', '运动'],
-    'hot_cn_tv': ['剧情', '爱情', '犯罪', '悬疑', '古装', '奇幻', '动作'],
-    'hot_show': ['真人秀', '纪录片', '爱情', '运动', '脱口秀'],
-    'hot_en_tv': ['剧情', '惊悚', '犯罪', '喜剧', '悬疑', '动作', '恐怖', '科幻'],
-    'hot_kr_tv': ['剧情', '爱情', '喜剧', '悬疑', '犯罪', '奇幻', '惊悚', '动作'],
-    'hot_jp_tv': ['剧情', '喜剧', '爱情', '动作', '悬疑'],
-    'hot_anime': ['冒险', '喜剧', '科幻', '动作', '奇幻', '剧情', '恐怖', '爱情'],
+# 热播综艺的分类片 -> 豆瓣官方集合
+SHOW_HOT_COLLECTIONS = {
+    '综合': 'show_hot',
+    '国内': 'show_domestic',
+    '国外': 'show_foreign',
 }
+# 榜单分类的切换片 -> 豆瓣官方集合
+RANK_MOVIE = [('实时热门电影', 'movie_real_time_hotest'),
+              ('一周口碑电影榜', 'movie_weekly_best'),
+              ('豆瓣电影Top250', 'movie_top250')]
+RANK_TV = [('实时热门电视', 'tv_real_time_hotest'),
+           ('华语口碑剧集榜', 'tv_chinese_best_weekly'),
+           ('全球口碑剧集榜', 'tv_global_best_weekly'),
+           ('国内口碑综艺榜', 'show_chinese_best_weekly'),
+           ('国外口碑综艺榜', 'show_global_best_weekly')]
 
-# Top250 名次段筛选（照豆瓣官方页的分段）：值 -> (起名次, 止名次) 偏移
-TOP250_SEGMENTS = {
-    '': (0, 250),
-    '1-50': (0, 50),
-    '51-100': (50, 100),
-    '101-150': (100, 150),
-    '151-200': (150, 200),
-    '201-250': (200, 250),
-}
-
-# 周榜五合一：分类行只出一个「周榜」，进去后用筛选行切换五个榜
-WEEK_TIDS = ['movie_week', 'tv_week', 'tv_global_week',
-             'show_cn_week', 'show_global_week']
-WEEK_CHIPS = [('电影周榜', 'movie_week'), ('剧集周榜', 'tv_week'),
-              ('全球剧集周榜', 'tv_global_week'),
-              ('国内综艺周榜', 'show_cn_week'),
-              ('国外综艺周榜', 'show_global_week')]
-
-# 近期热门七合一：分类行只出一个「近期热门」，进去后用筛选行切换七个榜
-HOT_TIDS = ['hot_movie', 'hot_cn_tv', 'hot_show', 'hot_en_tv',
-            'hot_kr_tv', 'hot_jp_tv', 'hot_anime']
-HOT_CHIPS = [('电影', 'hot_movie'), ('国产剧', 'hot_cn_tv'), ('综艺', 'hot_show'),
-             ('英美剧', 'hot_en_tv'), ('韩剧', 'hot_kr_tv'),
-             ('日剧', 'hot_jp_tv'), ('动画', 'hot_anime')]
-
-# 热播三合一：分类行只出一个「热播」，进去后用筛选行切换电影 / 剧集 / 综艺
-HOT3_TIDS = ['movie_hot', 'tv_hot', 'variety']
-HOT3_CHIPS = [('电影', 'movie_hot'), ('剧集', 'tv_hot'),
-              ('综艺', 'variety')]
-
-# 分类顺序与名称（榜单在前，其余为原有分类、顺序不变）
-CATE_ORDER = ['week_all', 'movie_top250', 'hot_all', 'hot3_all',
-              'movie_filter', 'tv_filter',
-              'movie_chart', 'tv_chart']
+CATE_ORDER = ['hot_gaia', 'tv_hot', 'show_hot', 'movie_filter',
+              'tv_filter', 'rank_list_movie', 'rank_list_tv']
 CATE_NAME = {
-    'week_all':     '周榜',
-    'movie_week':   '电影周榜',
-    'tv_week':      '剧集周榜',
-    'tv_global_week': '全球剧集周榜',
-    'show_cn_week': '国内综艺周榜',
-    'show_global_week': '国外综艺周榜',
-    'movie_top250': '电影Top250',
-    'hot_all':      '近期热门',
-    'hot_movie':    '近期热门电影',
-    'hot_cn_tv':    '近期热门国产剧',
-    'hot_show':     '近期热门综艺',
-    'hot_en_tv':    '近期热门英美剧',
-    'hot_kr_tv':    '近期热门韩剧',
-    'hot_jp_tv':    '近期热门日剧',
-    'hot_anime':    '近期热门动画',
-    'hot3_all':     '热播',
-    'movie_hot':    '热门电影',
-    'tv_hot':       '热播剧集',
-    'variety':      '热播综艺',
+    'hot_gaia': '热门电影',
+    'tv_hot': '热播剧集',
+    'show_hot': '热播综艺',
     'movie_filter': '电影筛选',
-    'tv_filter':    '电视筛选',
-    'movie_chart':  '高分电影',
-    'tv_chart':     '高分剧集',
+    'tv_filter': '电视筛选',
+    'rank_list_movie': '电影榜单',
+    'rank_list_tv': '电视剧榜单',
 }
 
-# 热播类筛选（key=tag，值是豆瓣标签；个别标签无结果时自动回退到基础标签）
-HOT_FILTERS = {
-    'movie_hot': {
-        'type': 'movie', 'base': '热门',
-        'chips': [('综合', '热门'), ('华语', '华语'), ('欧美', '欧美'),
-                  ('韩国', '韩国'), ('日本', '日本'), ('动画', '动画')],
-    },
-    'tv_hot': {
-        'type': 'tv', 'base': '热门',
-        'chips': [('综合', '热门'), ('国产剧', '国产剧'), ('欧美剧', '美剧'),
-                  ('日剧', '日剧'), ('韩剧', '韩剧'), ('动画', '动画')],
-    },
-    'variety': {
-        'type': 'tv', 'base': '综艺', 'sort_key': True,
-        'chips': [('综合推荐', 'recommend'), ('最新', 'time'), ('高分', 'rank')],
-    },
-}
+# 热门电影的排序片（值是网页接口的 sort）与地区片（值是标签）
+GAIA_SORTS = [('热度', 'recommend'), ('最新', 'time'), ('评分', 'rank')]
+GAIA_TAGS = [('全部', '热门'), ('华语', '华语'), ('欧美', '欧美'),
+             ('韩国', '韩国'), ('日本', '日本')]
 
-# 筛选类（new_search_subjects）
+# 筛选类（new_search_subjects）：打开默认热度（T），综合、评分手动切
 FILTER_ROWS = {
     'movie_filter': {
         'tags': '电影',
@@ -177,14 +105,12 @@ FILTER_ROWS = {
     },
 }
 REGIONS = ['中国大陆', '中国香港', '中国台湾', '美国', '日本', '韩国', '英国']
-# 年份自动生成：今年往前到 2020 逐年，之后按年代，不用每年改文件
 _THIS_YEAR = datetime.date.today().year
 YEARS = [(str(y), '%d,%d' % (y, y)) for y in range(_THIS_YEAR, 2019, -1)]
 YEARS += [('2010年代', '2010,2019'), ('2000年代', '2000,2009'),
           ('90年代', '1990,1999')]
-SORTS = [('综合', ''), ('热度', 'T'), ('评分', 'S')]
-SCORES = [('全部', '0,10'), ('9分以上', '9,10'), ('8分以上', '8,10'),
-          ('7分以上', '7,10')]
+SORTS = [('热度', 'T'), ('综合', ''), ('评分', 'S')]
+SCORES_UNUSED = None
 
 
 def _chips(pairs):
@@ -192,38 +118,40 @@ def _chips(pairs):
 
 
 def _filters():
-    f = {}
-    for tid, cfg in HOT_FILTERS.items():
-        key = 'sort' if cfg.get('sort_key') else 'tag'
-        name = '排序' if cfg.get('sort_key') else '类型'
-        f[tid] = [{'key': key, 'name': name, 'value': _chips(cfg['chips'])}]
+    f = {
+        'hot_gaia': [
+            {'key': 'sort', 'name': '排序', 'value': _chips(GAIA_SORTS)},
+            {'key': 'tag', 'name': '地区', 'value': _chips(GAIA_TAGS)},
+        ],
+        'tv_hot': [
+            {'key': 'tag', 'name': '类型',
+             'value': _chips([('综合', '热门')] +
+                             [(k, k) for k in TV_HOT_COLLECTIONS
+                              if k != '热门'])},
+        ],
+        'show_hot': [
+            {'key': 'tag', 'name': '类型',
+             'value': _chips([(k, k) for k in SHOW_HOT_COLLECTIONS])},
+        ],
+        'rank_list_movie': [
+            {'key': '榜单', 'name': '榜单', 'value': _chips(RANK_MOVIE)},
+        ],
+        'rank_list_tv': [
+            {'key': '榜单', 'name': '榜单', 'value': _chips(RANK_TV)},
+        ],
+    }
     for tid, cfg in FILTER_ROWS.items():
         f[tid] = [
             {'key': 'sort', 'name': '排序', 'value': _chips(SORTS)},
             {'key': 'genre', 'name': '类型',
-             'value': [{'n': '全部', 'v': ''}] + _chips([(g, g) for g in cfg['genres']])},
+             'value': [{'n': '全部', 'v': ''}] +
+                      _chips([(g, g) for g in cfg['genres']])},
             {'key': 'region', 'name': '地区',
-             'value': [{'n': '全部', 'v': ''}] + _chips([(r, r) for r in REGIONS])},
+             'value': [{'n': '全部', 'v': ''}] +
+                      _chips([(r, r) for r in REGIONS])},
             {'key': 'year', 'name': '年份',
              'value': [{'n': '全部', 'v': ''}] + _chips(YEARS)},
         ]
-    for tid in ('movie_chart', 'tv_chart'):
-        f[tid] = [{'key': 'score', 'name': '评分', 'value': _chips(SCORES)}]
-    for tid, genres in CHART_GENRES.items():
-        f[tid] = [{'key': 'genre', 'name': '类型',
-                   'value': [{'n': '全部', 'v': ''}] +
-                            [{'n': g, 'v': g} for g in genres]}]
-    f['week_all'] = [{'key': 'chart', 'name': '榜单',
-                      'value': _chips(WEEK_CHIPS)}]
-    f['hot_all'] = [{'key': 'chart', 'name': '榜单',
-                     'value': _chips(HOT_CHIPS)}]
-    f['hot3_all'] = [{'key': 'chart', 'name': '类别',
-                      'value': _chips(HOT3_CHIPS)}]
-    f['movie_top250'] = [{'key': 'rank', 'name': '名次',
-                          'value': [{'n': '全部', 'v': ''}] +
-                                   [{'n': k, 'v': k} for k in
-                                    ('1-50', '51-100', '101-150',
-                                     '151-200', '201-250')]}]
     return f
 
 
@@ -243,7 +171,7 @@ class Spider(_BaseSpider):
 
     # ---------------- 基础请求 ----------------
 
-    def _fetch(self, url):
+    def _fetch_j(self, url):
         req = urllib.request.Request(url, headers={
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
                           'AppleWebKit/537.36 (KHTML, like Gecko) '
@@ -254,14 +182,14 @@ class Spider(_BaseSpider):
         with urllib.request.urlopen(req, timeout=8) as resp:
             return resp.read().decode('utf-8', errors='replace')
 
-    def _get_json(self, url, cache_key):
+    def _get_j_json(self, url, cache_key):
         now = time.time()
         hit = self._cache.get(cache_key)
         if hit and now - hit[0] < CACHE_TTL:
             return hit[1]
-        for attempt in range(2):  # 豆瓣偶发限流，失败隔 1 秒重试一次
+        for attempt in range(2):
             try:
-                data = json.loads(self._fetch(url))
+                data = json.loads(self._fetch_j(url))
             except Exception:
                 data = None
             if data:
@@ -270,6 +198,69 @@ class Spider(_BaseSpider):
             if attempt == 0:
                 time.sleep(1)
         return hit[1] if hit else None
+
+    def _frodo(self, path, start, count):
+        """frodo 通用拉取（带签名，失败重试一次，带缓存）。
+        path 例：/v2/subject_collection/tv_hot/items、/v2/movie/hot_gaia"""
+        cache_key = 'frodo|%s|%s|%s' % (path, start, count)
+        now = time.time()
+        hit = self._cache.get(cache_key)
+        if hit and now - hit[0] < CACHE_TTL:
+            return hit[1]
+        for attempt in range(2):
+            # 每次尝试都现算签名：签名带时间戳，旧签名重试也没用
+            ts = str(int(time.time()))
+            raw = 'GET&' + urllib.parse.quote('/api' + path,
+                                              safe='') + '&' + ts
+            sig = base64.b64encode(hmac.new(
+                FRODO_SECRET.encode(), raw.encode(), hashlib.sha1).digest()
+            ).decode()
+            url = (FRODO_HOST + '/api' + path + '?' + urllib.parse.urlencode(
+                {'apikey': FRODO_APIKEY, '_ts': ts, '_sig': sig,
+                 'start': start, 'count': count}))
+            try:
+                req = urllib.request.Request(url, headers={
+                    # frodo 接口认客户端 UA，普通 UA 会被判 invalid_apikey
+                    'User-Agent': 'api-client/1 com.douban.frodo/'
+                                  '7.22.0.beta1(212) Android/29',
+                    'Accept': 'application/json, text/plain, */*',
+                })
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    data = json.loads(resp.read().decode('utf-8',
+                                                          errors='replace'))
+                # 错误应答（无条目字段）不算成功，更不能进缓存毒住半小时
+                if data and ('subject_collection_items' in data
+                             or 'items' in data):
+                    self._cache[cache_key] = (now, data)
+                    return data
+            except Exception:
+                pass
+            if attempt == 0:
+                time.sleep(1)
+        return hit[1] if hit else None
+
+    # ---------------- 条目整理 ----------------
+
+    @staticmethod
+    def _cover(s):
+        """frodo 条目的封面位置不统一：cover_url / pic.large / cover.url
+        三处都可能有，挨个取第一个非空的。"""
+        c = s.get('cover_url')
+        if c:
+            return c
+        pic = s.get('pic')
+        if isinstance(pic, dict):
+            c = pic.get('large') or pic.get('normal')
+            if c:
+                return c
+        cover = s.get('cover')
+        if isinstance(cover, dict):
+            c = cover.get('url')
+            if c:
+                return c
+        elif isinstance(cover, str) and cover:
+            return cover
+        return ''
 
     @staticmethod
     def _vod(title, rate, cover):
@@ -280,38 +271,69 @@ class Spider(_BaseSpider):
             'vod_remarks': '评分：' + (rate if rate else '0'),
         }
 
-    # ---------------- 数据源 ----------------
+    def _entry(self, s):
+        if not isinstance(s, dict):
+            return None
+        s = s.get('subject') or s
+        title = (s.get('title') or '').strip()
+        if not title:
+            return None
+        rating = s.get('rating')
+        rate = ''
+        if isinstance(rating, dict):
+            v = rating.get('value')
+            rate = '' if v is None else str(v)
+        elif rating is not None:
+            rate = str(rating)
+        return self._vod(title, rate, self._cover(s))
 
-    def _hot(self, tid, pg, extend, force_sort=''):
-        """search_subjects：热门电影 / 热播剧集 / 热播综艺"""
-        cfg = HOT_FILTERS[tid]
+    def _collection(self, cid, pg):
+        """frodo 官方集合分页拉取，返回 (本页列表, 总数)"""
         start = (int(pg) - 1) * PAGE_SIZE
-        if cfg.get('sort_key'):
-            sort = (extend or {}).get('sort') or 'recommend'
-            tag = cfg['base']
-        else:
-            sort = force_sort or 'recommend'
-            tag = (extend or {}).get('tag') or cfg['base']
-        url = (HOST + '/j/search_subjects?type=%s&tag=%s&sort=%s'
+        data = self._frodo('/v2/subject_collection/%s/items' % cid,
+                           start, PAGE_SIZE)
+        items = (data or {}).get('subject_collection_items') or []
+        total = (data or {}).get('total') or 0
+        vods = []
+        for it in items:
+            e = self._entry(it)
+            if e:
+                vods.append(e)
+        return vods, total
+
+    # ---------------- 各分类数据源 ----------------
+
+    def _hot_gaia(self, pg, extend):
+        """热门电影：默认（热度+全部）走 frodo hot_gaia 官方榜；
+        切了排序/地区走网页 search_subjects（电影路稳定）。"""
+        sort = (extend or {}).get('sort') or 'recommend'
+        tag = (extend or {}).get('tag') or '热门'
+        if sort == 'recommend' and tag == '热门':
+            start = (int(pg) - 1) * PAGE_SIZE
+            data = self._frodo('/v2/movie/hot_gaia', start, PAGE_SIZE)
+            items = (data or {}).get('items') or []
+            total = (data or {}).get('total') or 0
+            vods = []
+            for it in items:
+                e = self._entry(it)
+                if e:
+                    vods.append(e)
+            return vods, total
+        start = (int(pg) - 1) * PAGE_SIZE
+        url = (HOST + '/j/search_subjects?type=movie&tag=%s&sort=%s'
                '&page_limit=%d&page_start=%d'
-               % (cfg['type'], urllib.parse.quote(tag), sort,
-                  PAGE_SIZE, start))
-        data = self._get_json(url, 'hot|%s|%s|%s|%s'
-                              % (tid, tag, sort, pg))
+               % (urllib.parse.quote(tag), sort, PAGE_SIZE, start))
+        data = self._get_j_json(url, 'gaia|%s|%s|%s' % (tag, sort, pg))
         subjects = (data or {}).get('subjects') or []
-        if not subjects and (tag != cfg['base'] or sort != 'recommend'):
-            # 该标签/排序暂无结果，回退默认，别给空页
-            return self._hot(tid, pg, {})
-        return [self._vod((s.get('title') or '').strip(),
-                          (s.get('rate') or '').strip(),
-                          s.get('cover', ''))
-                for s in subjects if (s.get('title') or '').strip()]
+        return ([self._vod((s.get('title') or '').strip(),
+                            (s.get('rate') or '').strip(),
+                            s.get('cover', ''))
+                 for s in subjects if (s.get('title') or '').strip()], 0)
 
-    def _search(self, tags, pg, sort='', genre='', region='', year='',
-                score='0,10'):
-        """new_search_subjects：筛选 / 榜单"""
+    def _search(self, tags, pg, sort='T', genre='', region='', year=''):
+        """new_search_subjects：电影筛选 / 电视筛选"""
         start = (int(pg) - 1) * PAGE_SIZE
-        qs = {'sort': sort, 'range': score, 'tags': tags, 'start': start}
+        qs = {'sort': sort, 'range': '0,10', 'tags': tags, 'start': start}
         if genre:
             qs['genres'] = genre
         if region:
@@ -319,222 +341,68 @@ class Spider(_BaseSpider):
         if year:
             qs['year_range'] = year
         url = HOST + '/j/new_search_subjects?' + urllib.parse.urlencode(qs)
-        data = self._get_json(url, 'ns|%s|%s|%s|%s|%s|%s|%s'
-                              % (tags, sort, genre, region, year, score, pg))
+        data = self._get_j_json(url, 'ns|%s|%s|%s|%s|%s|%s'
+                                % (tags, sort, genre, region, year, pg))
         items = (data or {}).get('data') or []
         return [self._vod((s.get('title') or '').strip(),
                           (s.get('rate') or '').strip(),
                           s.get('cover', ''))
                 for s in items if (s.get('title') or '').strip()]
 
-    def _chart_fetch(self, cid, start, count):
-        """frodo subject_collection 原始拉取（带签名，失败重试一次）"""
-        path = '/v2/subject_collection/%s/items' % cid
-        ts = str(int(time.time()))
-        raw = 'GET&' + urllib.parse.quote('/api' + path, safe='') + '&' + ts
-        sig = base64.b64encode(hmac.new(
-            FRODO_SECRET.encode(), raw.encode(), hashlib.sha1).digest()
-        ).decode()
-        url = (FRODO_HOST + '/api' + path + '?' + urllib.parse.urlencode(
-            {'apikey': FRODO_APIKEY, '_ts': ts, '_sig': sig,
-             'start': start, 'count': count}))
-        for attempt in range(2):  # 失败重试一次，绝不挂死
-            try:
-                req = urllib.request.Request(url, headers={
-                    # frodo 接口认客户端 UA，普通 UA 会被判 invalid_apikey
-                    'User-Agent': 'api-client/1 com.douban.frodo/'
-                                  '7.22.0.beta1(212) Android/29',
-                    'Accept': 'application/json, text/plain, */*',
-                })
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    return json.loads(resp.read().decode('utf-8',
-                                                         errors='replace'))
-            except Exception:
-                if attempt == 0:
-                    time.sleep(1)
-        return None
-
-    @staticmethod
-    def _chart_genres(s):
-        """frodo 条目没有 genres 字段，类型写在 card_subtitle 第三段
-        （格式：年份 / 地区 / 类型 类型 / 导演 / 演员），从这里解析。"""
-        parts = (s.get('card_subtitle') or '').split(' / ')
-        if len(parts) >= 3:
-            return parts[2].split()
-        return []
-
-    def _chart_entry(self, s):
-        rating = s.get('rating') or {}
-        rate = rating.get('value') if isinstance(rating, dict) else rating
-        title = (s.get('title') or '').strip()
-        if not title:
-            return None
-        return (self._vod(title, ('' if rate is None else str(rate)),
-                          s.get('cover_url', '')),
-                self._chart_genres(s))
-
-    def _chart(self, tid, pg, extend=None):
-        """frodo 官方榜单。周榜与近期热门整榜拉回再按类型在整榜内
-        过滤、分页；Top250 按名次段定位后分页拉取，段内翻页不越段。
-        返回 (本页列表, 当前视图总数)。"""
-        extend = extend or {}
-        cid = CHART_COLLECTIONS[tid]
-        pg = int(pg)
-        if tid == 'movie_top250':
-            seg = TOP250_SEGMENTS.get(extend.get('rank') or '', (0, 250))
-            total_view = seg[1] - seg[0]
-            start = seg[0] + (pg - 1) * PAGE_SIZE
-            if start >= seg[1]:
-                return [], total_view
-            count = min(PAGE_SIZE, seg[1] - start)
-            cache_key = 'chart250|%s|%s|%s' % (cid, seg, pg)
-            now = time.time()
-            hit = self._cache.get(cache_key)
-            if hit and now - hit[0] < CACHE_TTL:
-                return hit[1], total_view
-            data = self._chart_fetch(cid, start, count)
-            items = (data or {}).get('subject_collection_items') or []
-            vods = []
-            for it in items:
-                e = self._chart_entry(it.get('subject') or it)
-                if e:
-                    vods.append(e[0])
-            if vods:
-                self._cache[cache_key] = (now, vods)
-                return vods, total_view
-            return (hit[1] if hit else []), total_view
-        # 周榜 / 近期热门：整榜拉回缓存（frodo 单次最多约 50 条，
-        # 分页拉满整榜），类型过滤在整榜内做
-        cache_key = 'chartall|%s' % cid
-        now = time.time()
-        hit = self._cache.get(cache_key)
-        if hit and now - hit[0] < CACHE_TTL:
-            entries = hit[1]
-        else:
-            entries = []
-            start = 0
-            while start < 300:
-                data = self._chart_fetch(cid, start, 50)
-                items = (data or {}).get('subject_collection_items') or []
-                for it in items:
-                    e = self._chart_entry(it.get('subject') or it)
-                    if e:
-                        entries.append(e)
-                total = (data or {}).get('total') or 0
-                start += len(items)
-                if not items or (total and start >= total):
-                    break
-            if entries:
-                self._cache[cache_key] = (now, entries)
-            elif hit:
-                entries = hit[1]
-        genre = (extend.get('genre') or '').strip()
-        if genre:
-            picked = [v for v, gs in entries if genre in gs]
-        else:
-            picked = [v for v, gs in entries]
-        total_view = len(picked)
-        start = (pg - 1) * PAGE_SIZE
-        return picked[start:start + PAGE_SIZE], total_view
-
-    def _home_hot(self, tid, tag):
-        """首页专用：search_subjects 按热度（recommend）取一页。
-        与分类共用的 _hot 不同，这里失败只回空表、不回退到基础标签，
-        免得华语/国产标签拉不到时把国外片顶进首页。"""
-        cfg = HOT_FILTERS[tid]
-        url = (HOST + '/j/search_subjects?type=%s&tag=%s&sort=recommend'
-               '&page_limit=%d&page_start=0'
-               % (cfg['type'], urllib.parse.quote(tag), PAGE_SIZE))
-        data = self._get_json(url, 'homehot|%s|%s' % (tid, tag))
-        subjects = (data or {}).get('subjects') or []
-        return [self._vod((s.get('title') or '').strip(),
-                          (s.get('rate') or '').strip(),
-                          s.get('cover', ''))
-                for s in subjects if (s.get('title') or '').strip()]
-
     # ---------------- 壳接口 ----------------
 
     def homeContent(self, filter=True):
         classes = [{'type_id': tid, 'type_name': CATE_NAME[tid]}
                    for tid in CATE_ORDER]
-        # 首页：电影 15 条、剧集 15 条，共 30 条；
-        # 排序按热度（search_subjects 默认 recommend，照豆瓣实时热门的
-        # 路子），不按时间排，免得最新冷门片/短剧顶在前面；
-        # 只上国内的：电影取华语，剧集取国产剧掺港剧（2:1），
-        # 国外片不上首页（分类页不受影响）
-        movies = self._home_hot('movie_hot', '华语')
-        guo = self._home_hot('tv_hot', '国产剧')
-        gang = self._home_hot('tv_hot', '港剧')
-        shows, seen = [], set()
-        gi = hi = 0
-        while len(shows) < 15 and (gi < len(guo) or hi < len(gang)):
-            for _ in range(2):
-                if gi < len(guo) and len(shows) < 15:
-                    v = guo[gi]
-                    gi += 1
-                    if v['vod_name'] not in seen:
-                        seen.add(v['vod_name'])
-                        shows.append(v)
-            if hi < len(gang) and len(shows) < 15:
-                v = gang[hi]
-                hi += 1
-                if v['vod_name'] not in seen:
-                    seen.add(v['vod_name'])
-                    shows.append(v)
-        return {'class': classes, 'filters': _filters(),
-                'list': movies[:15] + shows}
+        # 首页：豆瓣实时热门清单（官方 20 条，电影/剧集/综艺混排，
+        # 按实时热度排，豆瓣更新它就跟着更新）
+        videos, _total = self._collection('subject_real_time_hotest', 1)
+        return {'class': classes, 'filters': _filters(), 'list': videos}
 
     def homeVideoContent(self):
         return {'list': self.homeContent(False)['list']}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
         extend = extend or {}
-        if tid in ('week_all', 'hot_all'):
-            pool = WEEK_TIDS if tid == 'week_all' else HOT_TIDS
-            sub = extend.get('chart') or pool[0]
-            if sub not in pool:
-                sub = pool[0]
-            videos, total_view = self._chart(sub, pg, {})
-            return {
-                'list': videos,
-                'page': int(pg),
-                'pagecount': max(1, -(-total_view // PAGE_SIZE)),
-                'limit': PAGE_SIZE,
-                'total': total_view,
-            }
-        if tid in CHART_COLLECTIONS:
-            videos, total_view = self._chart(tid, pg, extend)
-            return {
-                'list': videos,
-                'page': int(pg),
-                'pagecount': max(1, -(-total_view // PAGE_SIZE)),
-                'limit': PAGE_SIZE,
-                'total': total_view,
-            }
-        if tid == 'hot3_all':
-            sub = extend.get('chart') or 'movie_hot'
-            if sub not in HOT3_TIDS:
-                sub = 'movie_hot'
-            videos = self._hot(sub, pg, {})
-        elif tid in HOT_FILTERS:
-            videos = self._hot(tid, pg, extend)
+        total = 0
+        if tid == 'hot_gaia':
+            videos, total = self._hot_gaia(pg, extend)
+        elif tid == 'tv_hot':
+            tag = extend.get('tag') or '热门'
+            cid = TV_HOT_COLLECTIONS.get(tag, 'tv_hot')
+            videos, total = self._collection(cid, pg)
+        elif tid == 'show_hot':
+            tag = extend.get('tag') or '综合'
+            cid = SHOW_HOT_COLLECTIONS.get(tag, 'show_hot')
+            videos, total = self._collection(cid, pg)
+        elif tid in ('rank_list_movie', 'rank_list_tv'):
+            pairs = RANK_MOVIE if tid == 'rank_list_movie' else RANK_TV
+            sel = extend.get('榜单') or ''
+            if sel in dict(pairs):
+                cid = dict(pairs)[sel]
+            elif sel in [v for _n, v in pairs]:
+                cid = sel
+            else:
+                cid = pairs[0][1]
+            videos, total = self._collection(cid, pg)
         elif tid in FILTER_ROWS:
+            sort = extend['sort'] if 'sort' in extend else 'T'
             videos = self._search(
-                FILTER_ROWS[tid]['tags'], pg,
-                sort=extend.get('sort', ''), genre=extend.get('genre', ''),
-                region=extend.get('region', ''), year=extend.get('year', ''))
-        elif tid in ('movie_chart', 'tv_chart'):
-            tags = '电影' if tid == 'movie_chart' else '电视剧'
-            videos = self._search(tags, pg, sort='S',
-                                  score=extend.get('score', '0,10'))
+                FILTER_ROWS[tid]['tags'], pg, sort=sort,
+                genre=extend.get('genre', ''), region=extend.get('region', ''),
+                year=extend.get('year', ''))
         else:
-            videos = self._hot('movie_hot', pg, {})
+            videos, total = self._collection('tv_hot', pg)
+        if total:
+            pagecount = max(1, -(-total // PAGE_SIZE))
+        else:
+            pagecount = 9999 if len(videos) >= PAGE_SIZE else int(pg)
         return {
             'list': videos,
             'page': int(pg),
-            'pagecount': 9999 if len(videos) >= PAGE_SIZE else int(pg),
+            'pagecount': pagecount,
             'limit': PAGE_SIZE,
-            'total': 999999,
+            'total': total if total else 999999,
         }
 
     def detailContent(self, ids):

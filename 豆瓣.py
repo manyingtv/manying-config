@@ -14,10 +14,11 @@
 的官方分类表，选了的条件拼成 tags 一起传，跟着官方自动更新。
 本站只出片单海报，每条 vod_id 为 msearch:片名，点开后由壳按片名
 全网搜索其它站播放，本站自身不提供播放地址。
-角标规则：能看到更新进度的剧集照实显示（更新至X集，全集的
-显示「完结」）；看不到进度的去详情核对首播日期：超过半年
-的肯定播完了、显示「完结」，半年内的显示总集数「共X集」；
-电影显示评分；没评分的一律不挂角标，不显示 0 分。
+角标规则：剧集的集数进度和评分两个都显示（中间用 · 隔开）。
+能看到更新进度的照实显示（更新至X集，全集的显示「完结」）；
+看不到进度的去详情核对首播日期：超过半年的肯定播完了、
+显示「完结」，半年内的显示总集数「共X集」。电影只显示
+评分；没评分的一律不挂角标，不显示 0 分。
 分类（共 7 个）：热门电影 / 热播剧集 / 热播综艺 / 电影筛选 / 电视筛选 /
 电影榜单 / 电视剧榜单，均为豆瓣官方现成榜单与分类，自动更新。
 封面图须带豆瓣来源页才给图，vod_pic 尾部已按壳的格式附上。
@@ -341,22 +342,23 @@ class Spider(_BaseSpider):
         epi = raw.get('episodes_info') or s.get('episodes_info') or ''
         if not epi and epi_map:
             epi = epi_map.get(title, '')
-        remarks = self._epi_remarks(epi)
-        if not remarks:
-            rating = s.get('rating')
-            v = rating.get('value') if isinstance(rating, dict) else rating
-            try:
-                fv = float(v)
-            except (TypeError, ValueError):
-                fv = 0.0
-            # 没评分（0 分）不挂角标，不再显示没意义的「评分：0」
-            remarks = ('评分：' + str(v)) if fv > 0 else ''
+        prog = self._epi_remarks(epi)
+        rating = s.get('rating')
+        v = rating.get('value') if isinstance(rating, dict) else rating
+        try:
+            fv = float(v)
+        except (TypeError, ValueError):
+            fv = 0.0
+        # 没评分（0 分）不显示，不再挂没意义的「评分：0」
+        rate_part = ('评分：' + str(v)) if fv > 0 else ''
+        # 集数进度和评分两个都显示，中间用 · 隔开
+        remarks = ' · '.join(p for p in (prog, rate_part) if p)
         vod = self._vod(title, '', self._cover(s), remarks=remarks)
-        if not remarks or remarks.startswith('评分'):
-            # 看不到更新进度的剧集（电影不走这里，仍显示评分）：
-            # 登记下来，整页建完后统一去详情核对——首播超过半年
-            # 的肯定播完了、标「完结」；半年内的说不准，标总
-            # 集数「共X集」。
+        if not prog:
+            # 看不到更新进度的剧集（电影不走这里）：登记下来，
+            # 整页建完后统一去详情核对——首播超过半年的肯定播
+            # 完了、标「完结」；半年内的说不准，标总集数
+            # 「共X集」；补上后仍和评分拼在一起显示。
             typ = (raw.get('type') or s.get('type') or s.get('subtype')
                    or raw.get('subtype'))
             is_tv = (typ == 'tv') or (typ is None and (
@@ -368,7 +370,7 @@ class Spider(_BaseSpider):
                     yr = int(str(yr)[:4])
                 except (TypeError, ValueError):
                     yr = None
-                self._pending.append((str(sid), vod, yr))
+                self._pending.append((str(sid), vod, yr, rate_part))
         return vod
 
     def _fill_totals(self):
@@ -379,7 +381,7 @@ class Spider(_BaseSpider):
         if not pend:
             return
         sids, seen = [], set()
-        for sid, _vod, _yr in pend:
+        for sid, _vod, _yr, _rp in pend:
             if sid not in seen:
                 seen.add(sid)
                 sids.append(sid)
@@ -416,17 +418,22 @@ class Spider(_BaseSpider):
                 info[k] = res
         today = datetime.date.today()
         half_year = datetime.timedelta(days=183)
-        for sid, vod, yr in pend:
+        for sid, vod, yr, rate_part in pend:
             start, total = info.get(sid) or (None, 0)
+            prog = ''
             if start is not None:
                 if today - start > half_year:
-                    vod['vod_remarks'] = '完结'
+                    prog = '完结'
                 elif total > 0:
-                    vod['vod_remarks'] = '共%d集' % total
+                    prog = '共%d集' % total
             elif yr and yr < today.year:
-                vod['vod_remarks'] = '完结'
+                prog = '完结'
             elif total > 0:
-                vod['vod_remarks'] = '共%d集' % total
+                prog = '共%d集' % total
+            if prog:
+                # 集数和评分拼在一起，两个都显示
+                vod['vod_remarks'] = ' · '.join(
+                    p for p in (prog, rate_part) if p)
 
     def _epi_map(self):
         """片名 -> 集数对照表：从热播剧集前两页借，给不带集数的

@@ -13,8 +13,8 @@
 本站只出片单海报，每条 vod_id 为 msearch:片名，点开后由壳按片名
 全网搜索其它站播放，本站自身不提供播放地址。
 分类：周榜（一个入口，进去后切换电影 / 华语剧集 / 全球剧集 / 国内综艺 /
-国外综艺五个榜）/ 电影Top250 / 近期热门（一个入口，进去后切换国产剧 /
-综艺 / 英美剧 / 韩剧 / 日剧 / 动画六个榜）/ 热播（一个入口，进去后切换
+国外综艺五个榜）/ 电影Top250 / 近期热门（一个入口，进去后切换电影 /
+国产剧 / 综艺 / 英美剧 / 韩剧 / 日剧 / 动画七个榜）/ 热播（一个入口，进去后切换
 电影 / 剧集 / 综艺）/
 电影筛选 / 电视筛选 / 高分电影 / 高分剧集。
 榜单分类带真筛选：Top250 按名次段（全部 / 1-50 / 51-100 / 101-150 / 151-200 /
@@ -59,6 +59,7 @@ CHART_COLLECTIONS = {
     'show_cn_week': 'show_chinese_best_weekly',   # 国内口碑综艺榜
     'show_global_week': 'show_global_best_weekly',  # 国外口碑综艺榜
     'movie_top250': 'movie_top250',           # 豆瓣电影 Top250
+    'hot_movie': 'movie_hot',                 # 近期热门电影（官方 30 条）
     'hot_cn_tv': 'tv_domestic',               # 近期热门国产剧（官方 50 条）
     'hot_show': 'show_hot',                   # 近期热门综艺（官方全榜）
     'hot_en_tv': 'tv_american',               # 近期热门英美剧（官方 50 条）
@@ -102,10 +103,10 @@ WEEK_CHIPS = [('电影周榜', 'movie_week'), ('剧集周榜', 'tv_week'),
               ('国内综艺周榜', 'show_cn_week'),
               ('国外综艺周榜', 'show_global_week')]
 
-# 近期热门六合一：分类行只出一个「近期热门」，进去后用筛选行切换六个榜
-HOT_TIDS = ['hot_cn_tv', 'hot_show', 'hot_en_tv',
+# 近期热门七合一：分类行只出一个「近期热门」，进去后用筛选行切换七个榜
+HOT_TIDS = ['hot_movie', 'hot_cn_tv', 'hot_show', 'hot_en_tv',
             'hot_kr_tv', 'hot_jp_tv', 'hot_anime']
-HOT_CHIPS = [('国产剧', 'hot_cn_tv'), ('综艺', 'hot_show'),
+HOT_CHIPS = [('电影', 'hot_movie'), ('国产剧', 'hot_cn_tv'), ('综艺', 'hot_show'),
              ('英美剧', 'hot_en_tv'), ('韩剧', 'hot_kr_tv'),
              ('日剧', 'hot_jp_tv'), ('动画', 'hot_anime')]
 
@@ -127,6 +128,7 @@ CATE_NAME = {
     'show_global_week': '国外综艺周榜',
     'movie_top250': '电影Top250',
     'hot_all':      '近期热门',
+    'hot_movie':    '近期热门电影',
     'hot_cn_tv':    '近期热门国产剧',
     'hot_show':     '近期热门综艺',
     'hot_en_tv':    '近期热门英美剧',

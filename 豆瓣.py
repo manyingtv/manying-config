@@ -12,11 +12,12 @@
 榜单分类走豆瓣 frodo 接口的官方榜单（需按 frodo 规则签名）。
 本站只出片单海报，每条 vod_id 为 msearch:片名，点开后由壳按片名
 全网搜索其它站播放，本站自身不提供播放地址。
-分类：电影周榜 / 剧集周榜 / 全球剧集周榜 / 国内综艺周榜 / 国外综艺周榜 /
-电影Top250 / 近期热门国产剧 / 近期热门综艺 / 近期热门英美剧 / 近期热门韩剧 /
-近期热门日剧 / 近期热门动画 / 热门电影 / 热播剧集 / 热播综艺 / 电影筛选 / 电视筛选 /
-电影榜单 / 电视剧榜单。榜单分类带真筛选：周榜与近期热门按类型在整榜内
-过滤、Top250 按名次段（全部 / 1-50 / 51-100 / 101-150 / 151-200 /
+分类：周榜（一个入口，进去后切换电影 / 华语剧集 / 全球剧集 / 国内综艺 /
+国外综艺五个榜）/ 电影Top250 / 近期热门（一个入口，进去后切换国产剧 /
+综艺 / 英美剧 / 韩剧 / 日剧 / 动画六个榜）/ 热播（一个入口，进去后切换
+电影 / 剧集 / 综艺）/
+电影筛选 / 电视筛选 / 高分电影 / 高分剧集。
+榜单分类带真筛选：Top250 按名次段（全部 / 1-50 / 51-100 / 101-150 / 151-200 /
 201-250）；其余分类均可筛选；结果带 30 分钟内存缓存。
 封面图须带豆瓣来源页才给图，vod_pic 尾部已按壳的格式附上。
 所有请求单次超时 8 秒，失败返回空表或旧缓存，绝不挂死。
@@ -93,34 +94,53 @@ TOP250_SEGMENTS = {
     '201-250': (200, 250),
 }
 
+# 周榜五合一：分类行只出一个「周榜」，进去后用筛选行切换五个榜
+WEEK_TIDS = ['movie_week', 'tv_week', 'tv_global_week',
+             'show_cn_week', 'show_global_week']
+WEEK_CHIPS = [('电影周榜', 'movie_week'), ('剧集周榜', 'tv_week'),
+              ('全球剧集周榜', 'tv_global_week'),
+              ('国内综艺周榜', 'show_cn_week'),
+              ('国外综艺周榜', 'show_global_week')]
+
+# 近期热门六合一：分类行只出一个「近期热门」，进去后用筛选行切换六个榜
+HOT_TIDS = ['hot_cn_tv', 'hot_show', 'hot_en_tv',
+            'hot_kr_tv', 'hot_jp_tv', 'hot_anime']
+HOT_CHIPS = [('国产剧', 'hot_cn_tv'), ('综艺', 'hot_show'),
+             ('英美剧', 'hot_en_tv'), ('韩剧', 'hot_kr_tv'),
+             ('日剧', 'hot_jp_tv'), ('动画', 'hot_anime')]
+
+# 热播三合一：分类行只出一个「热播」，进去后用筛选行切换电影 / 剧集 / 综艺
+HOT3_TIDS = ['movie_hot', 'tv_hot', 'variety']
+HOT3_CHIPS = [('电影', 'movie_hot'), ('剧集', 'tv_hot'),
+              ('综艺', 'variety')]
+
 # 分类顺序与名称（榜单在前，其余为原有分类、顺序不变）
-CATE_ORDER = ['movie_week', 'tv_week', 'tv_global_week',
-              'show_cn_week', 'show_global_week', 'movie_top250',
-              'hot_cn_tv', 'hot_show', 'hot_en_tv',
-              'hot_kr_tv', 'hot_jp_tv', 'hot_anime',
-              'movie_hot', 'tv_hot', 'variety',
+CATE_ORDER = ['week_all', 'movie_top250', 'hot_all', 'hot3_all',
               'movie_filter', 'tv_filter',
               'movie_chart', 'tv_chart']
 CATE_NAME = {
+    'week_all':     '周榜',
     'movie_week':   '电影周榜',
     'tv_week':      '剧集周榜',
     'tv_global_week': '全球剧集周榜',
     'show_cn_week': '国内综艺周榜',
     'show_global_week': '国外综艺周榜',
     'movie_top250': '电影Top250',
+    'hot_all':      '近期热门',
     'hot_cn_tv':    '近期热门国产剧',
     'hot_show':     '近期热门综艺',
     'hot_en_tv':    '近期热门英美剧',
     'hot_kr_tv':    '近期热门韩剧',
     'hot_jp_tv':    '近期热门日剧',
     'hot_anime':    '近期热门动画',
+    'hot3_all':     '热播',
     'movie_hot':    '热门电影',
     'tv_hot':       '热播剧集',
     'variety':      '热播综艺',
     'movie_filter': '电影筛选',
     'tv_filter':    '电视筛选',
-    'movie_chart':  '电影榜单',
-    'tv_chart':     '电视剧榜单',
+    'movie_chart':  '高分电影',
+    'tv_chart':     '高分剧集',
 }
 
 # 热播类筛选（key=tag，值是豆瓣标签；个别标签无结果时自动回退到基础标签）
@@ -191,6 +211,12 @@ def _filters():
         f[tid] = [{'key': 'genre', 'name': '类型',
                    'value': [{'n': '全部', 'v': ''}] +
                             [{'n': g, 'v': g} for g in genres]}]
+    f['week_all'] = [{'key': 'chart', 'name': '榜单',
+                      'value': _chips(WEEK_CHIPS)}]
+    f['hot_all'] = [{'key': 'chart', 'name': '榜单',
+                     'value': _chips(HOT_CHIPS)}]
+    f['hot3_all'] = [{'key': 'chart', 'name': '类别',
+                      'value': _chips(HOT3_CHIPS)}]
     f['movie_top250'] = [{'key': 'rank', 'name': '名次',
                           'value': [{'n': '全部', 'v': ''}] +
                                    [{'n': k, 'v': k} for k in
@@ -461,6 +487,19 @@ class Spider(_BaseSpider):
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
         extend = extend or {}
+        if tid in ('week_all', 'hot_all'):
+            pool = WEEK_TIDS if tid == 'week_all' else HOT_TIDS
+            sub = extend.get('chart') or pool[0]
+            if sub not in pool:
+                sub = pool[0]
+            videos, total_view = self._chart(sub, pg, {})
+            return {
+                'list': videos,
+                'page': int(pg),
+                'pagecount': max(1, -(-total_view // PAGE_SIZE)),
+                'limit': PAGE_SIZE,
+                'total': total_view,
+            }
         if tid in CHART_COLLECTIONS:
             videos, total_view = self._chart(tid, pg, extend)
             return {
@@ -470,7 +509,12 @@ class Spider(_BaseSpider):
                 'limit': PAGE_SIZE,
                 'total': total_view,
             }
-        if tid in HOT_FILTERS:
+        if tid == 'hot3_all':
+            sub = extend.get('chart') or 'movie_hot'
+            if sub not in HOT3_TIDS:
+                sub = 'movie_hot'
+            videos = self._hot(sub, pg, {})
+        elif tid in HOT_FILTERS:
             videos = self._hot(tid, pg, extend)
         elif tid in FILTER_ROWS:
             videos = self._search(

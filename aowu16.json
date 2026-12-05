@@ -8,7 +8,7 @@
       "key": "Douban",
       "name": "🔥┃豆瓣┃推荐",
       "type": 3,
-      "api": "./豆瓣.py",
+      "api": "./py/豆瓣.py",
       "searchable": 0,
       "quickSearch": 0,
       "changeable": 1
@@ -26,10 +26,73 @@
       "key": "FengyeProbe",
       "name": "枫叶探针",
       "type": 3,
-      "api": "./枫叶探针.py",
+      "api": "./py/枫叶探针.py",
       "searchable": 0,
       "quickSearch": 0,
       "changeable": 1
+    },
+    {
+      "key": "Shixiong",
+      "name": "师兄app",
+      "type": 3,
+      "api": "./py/师兄.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "JuzhiPy",
+      "name": "橘汁app",
+      "type": 3,
+      "api": "./py/橘汁.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "Duoduo",
+      "name": "多多影视app",
+      "type": 3,
+      "api": "./py/多多影视.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "KekeWeb",
+      "name": "可可2站网页",
+      "type": 3,
+      "api": "./py/可可2站网页.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "KekeYs",
+      "name": "可可影视",
+      "type": 3,
+      "api": "./py/可可影视.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "Senlin",
+      "name": "森林影视",
+      "type": 3,
+      "api": "./py/森林影视.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "Yingtan",
+      "name": "影探",
+      "type": 3,
+      "api": "./py/影探.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
     },
     {
       "name": "🔆┃橘汁┃快速",

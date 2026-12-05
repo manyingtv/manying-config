@@ -140,6 +140,15 @@
       "changeable": 0
     },
     {
+      "key": "Quanzhan",
+      "name": "全站测速",
+      "type": 3,
+      "api": "./py/全站测速.py",
+      "searchable": 0,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "name": "🍿┃橘汁┃4K",
       "key": "AppPtbJuzhi",
       "type": 3,

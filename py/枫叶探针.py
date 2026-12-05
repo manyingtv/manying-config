@@ -188,10 +188,69 @@ def _chain(idx, h, cfg, title, href):
     _add("P%d" % idx, "P%d 《%s》%s" % (idx, title, " | ".join(steps)))
 
 
+def _title_of(html):
+    m = re.search(r'<title>([^<]+)</title>', html)
+    t = m.group(1) if m else ""
+    mm = re.search(r'《([^》]+)》', t)
+    return mm.group(1) if mm else t.split('-')[0].strip()
+
+
+def _census(h):
+    # T1: 多喜一家人 列表名 vs 详情名
+    vid = ""
+    for tid in (2, 1):
+        for p in range(1, 7):
+            if vid:
+                break
+            try:
+                d = json.loads(_fetch(
+                    h + "/index.php/ajax/data?mid=1&tid=%d&page=%d&limit=10"
+                    % (tid, p), timeout=8)[2])
+            except Exception:
+                break
+            for v in d.get("list") or []:
+                if "多喜一家人" in str(v.get("vod_name") or ""):
+                    vid = str(v.get("vod_id"))
+                    break
+        if vid:
+            break
+    if vid:
+        try:
+            dhtml = _get(h + "/detail/%s.html" % vid)[2]
+            gs = _groups(dhtml)
+            nep = sum(len(e) for _s, e in gs)
+            _add("T1", "T1 列表《多喜一家人》id=%s -> 详情打开是《%s》"
+                 " 线路%d组共%d集" % (vid, _title_of(dhtml), len(gs), nep))
+        except Exception as e:
+            _add("T1", "T1 详情拉不到(%s)" % repr(e)[:60])
+    else:
+        _add("T1", "T1 列表里没找到多喜一家人")
+    # T2: 抽查电影最新 5 部, 列表名与详情名对不对得上
+    rows = []
+    try:
+        d = json.loads(_fetch(
+            h + "/index.php/ajax/data?mid=1&tid=1&page=1&limit=10",
+            timeout=8)[2])
+        for v in (d.get("list") or [])[:5]:
+            nm = str(v.get("vod_name") or "")
+            try:
+                dh = _get(h + "/detail/%s.html" % v.get("vod_id"))[2]
+                rn = _title_of(dh)
+                rows.append("%s->%s %s" % (nm, rn,
+                                           "对" if rn and rn in nm or
+                                           nm in rn else "串!"))
+            except Exception:
+                rows.append("%s->拉不到" % nm)
+    except Exception:
+        pass
+    _add("T2", "T2 抽查5部[%s]" % " | ".join(rows))
+
+
 def _run():
     h = _host()
     cfg = _config(h)
     _add("P0", "P0 主域 %s 配置 %d 条, 开始逐片验蓝光链" % (h, len(cfg)))
+    _census(h)
     tried, idx = 0, 0
     seen = set()
     for tid in (1, 2):

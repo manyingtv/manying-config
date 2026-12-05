@@ -14,6 +14,15 @@
       "changeable": 1
     },
     {
+      "key": "Migu",
+      "name": "咪咕",
+      "type": 3,
+      "api": "./咪咕/全家享咪咕.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "key": "FengyeProbe",
       "name": "枫叶探针",
       "type": 3,

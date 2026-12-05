@@ -225,6 +225,20 @@ def _census(h):
             _add("T1", "T1 详情拉不到(%s)" % repr(e)[:60])
     else:
         _add("T1", "T1 列表里没找到多喜一家人")
+    if vid:
+        try:
+            dhtml = _get(h + "/detail/%s.html" % vid)[2]
+            prefs = {}
+            for m in re.finditer(
+                    r'href="[^"]*?/play/(\d+)-(\d+)-(\d+)\.html"', dhtml):
+                prefs[m.group(1)] = prefs.get(m.group(1), 0) + 1
+            own = '391' + vid
+            foreign = {k: c for k, c in prefs.items() if k != own}
+            _add("T3", "T3 多喜详情播放链接 本片号%s共%d条 外片[%s]" % (
+                own, prefs.get(own, 0),
+                foreign if foreign else "无"))
+        except Exception as e:
+            _add("T3", "T3 拉不到(%s)" % repr(e)[:50])
     # T2: 抽查电影最新 5 部, 列表名与详情名对不对得上
     rows = []
     try:

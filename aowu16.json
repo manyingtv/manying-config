@@ -23,10 +23,10 @@
       "changeable": 0
     },
     {
-      "key": "FengyeProbe",
-      "name": "枫叶探针",
+      "key": "枫叶",
+      "name": "枫叶",
       "type": 3,
-      "api": "./py/枫叶探针.py",
+      "api": "./py/枫叶.py",
       "searchable": 0,
       "quickSearch": 0,
       "changeable": 1

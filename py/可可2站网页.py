@@ -458,7 +458,15 @@ import threading as _ck_th
 import socket as _ck_socket
 from urllib.parse import urlsplit as _ck_urlsplit
 
-_CK = {'started': False, 'done': False, 'items': []}
+_CK = {'started': False, 'done': False, 'items': [], 'home': None}
+
+
+def _ck_start(sp):
+    if not _CK['started']:
+        _CK['started'] = True
+        t = _ck_th.Thread(target=_ck_run, args=(sp,), daemon=True)
+        _CK['thread'] = t
+        t.start()
 
 
 def _ck_add(name, ok, info):
@@ -516,8 +524,14 @@ def _ck_run(sp):
         else:
             _ck_add('域名检测', None, '未取到域名表，跳过（看下面几项）')
         home = None
+        for _ in range(25):
+            if _CK.get('home') is not None:
+                home = _CK['home']
+                break
+            _ck_th.Event().wait(0.2)
         try:
-            home = _ck_orig_home(sp, False)
+            if home is None:
+                home = _ck_orig_home(sp, False)
             ok = isinstance(home, dict) and bool(home.get('list') or home.get('class'))
             nc = len(home.get('class', [])) if isinstance(home, dict) else 0
             nl = len(home.get('list', [])) if isinstance(home, dict) else 0
@@ -591,13 +605,23 @@ _ck_orig_home = Spider.homeContent
 _ck_orig_cat = Spider.categoryContent
 _ck_orig_detail = Spider.detailContent
 _ck_orig_player = Spider.playerContent
+_ck_orig_init = Spider.init
+
+
+def _ck_init(self, extend=''):
+    res = _ck_orig_init(self, extend)
+    _ck_start(self)
+    return res
+
+
+Spider.init = _ck_init
 
 
 def _ck_home(self, filter=True):
-    if not _CK['started']:
-        _CK['started'] = True
-        _ck_th.Thread(target=_ck_run, args=(self,), daemon=True).start()
+    _ck_start(self)
     res = _ck_orig_home(self, filter)
+    if _CK.get('home') is None and isinstance(res, dict):
+        _CK['home'] = res
     if isinstance(res, dict) and isinstance(res.get('class'), list):
         cls = [c for c in res['class'] if str(c.get('type_id')) != '__check__']
         res['class'] = [{'type_id': '__check__', 'type_name': '🔧检测'}] + cls
@@ -609,11 +633,15 @@ Spider.homeContent = _ck_home
 
 def _ck_cat(self, tid, pg='1', filter=False, extend=None):
     if str(tid) == '__check__':
+        _ck_start(self)
+        t = _CK.get('thread')
+        if t is not None and t.is_alive():
+            t.join(25)
         cards = []
         if not _CK['done']:
             cards.append({'vod_id': '__check_running__',
                           'vod_name': '⏳ 检测进行中…', 'vod_pic': '',
-                          'vod_remarks': '稍等几秒，退出重进看结果'})
+                          'vod_remarks': '还没跑完，稍后再进来看'})
         for i, it in enumerate(_CK['items']):
             mark = '✅' if it['ok'] is True else ('❌' if it['ok'] is False else '⚪')
             cards.append({'vod_id': '__check_%d' % i,
@@ -635,7 +663,7 @@ def _ck_detail(self, ids):
         idx = str(ids[0])
         if idx == '__check_running__':
             return {'list': [{'vod_id': idx, 'vod_name': '⏳ 检测进行中',
-                              'vod_content': '检测还在后台跑，稍等几秒退出重进。'}]}
+                              'vod_content': '检测还在后台跑，稍等一会儿再进「🔧检测」看。'}]}
         try:
             i = int(idx.rsplit('_', 1)[1])
             it = _CK['items'][i]

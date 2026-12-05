@@ -2,7 +2,9 @@
 """枫叶4K: 分类/首页走站内 ajax 数据口(/index.php/ajax/data, 无需过墙);
 详情/播放页有 pddf_t 验证墙——壳页脚本里明文给令牌, 取令牌塞进
 Cookie(pddf_t=令牌)重取即真页, 本文件自动处理;
-播放页 player_aaaa encrypt=0 时 url 为直链 m3u8, 直接播。
+播放页 player_aaaa: 直链线 url 即 m3u8; 解析型线(蓝光等) url 是令牌,
+按站方播放器配置(/static/js/playerconfig.js)的解析口换链——
+取播放器页 data-te 后 POST 同域 /player/mplayer.php 换回真地址。
 分类表运行时向站方现拉(与官方同步), 拉不到用内置兜底表。
 第一个分类固定为「🔧检测」: 逐项查域名/首页/分类/详情/播放。"""
 
@@ -37,13 +39,20 @@ _CLASSES = {'v': None}
 _PAGE_SIZE = 10
 
 
-def _fetch(url, timeout=8, cookie=''):
-    headers = {'User-Agent': UA,
-               'Referer': url.split('/')[0] + '//' + url.split('/')[2] + '/'
-               if '//' in url else ''}
+def _fetch(url, timeout=8, cookie='', referer='', data=None):
+    if referer:
+        ref = referer
+    elif '//' in url:
+        ref = url.split('/')[0] + '//' + url.split('/')[2] + '/'
+    else:
+        ref = ''
+    headers = {'User-Agent': UA, 'Referer': ref}
     if cookie:
         headers['Cookie'] = cookie
-    req = urllib.request.Request(url, headers=headers)
+    if data is not None:
+        headers['X-Requested-With'] = 'XMLHttpRequest'
+        headers['Content-Type'] = 'application/x-www-form-urlencoded'
+    req = urllib.request.Request(url, headers=headers, data=data)
     with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
         return r.read(900000).decode('utf-8', 'ignore')
 
@@ -175,7 +184,7 @@ def _line_names(html, count):
     for pat in pats:
         for m in re.finditer(pat, html):
             t = m.group(1).strip()
-            if not t or t in cands:
+            if not t:
                 continue
             if re.search(r'集|排序|播放|详情|简介|收藏|分享|下载|更多|全部|'
                          r'更新|完结|连载|状态|首页|上一|下一|评论|报错', t):
@@ -189,6 +198,57 @@ def _line_names(html, count):
     while len(names) < count:
         names.append('线路%d' % (len(names) + 1))
     return names
+
+
+_PCFG = {'v': None}
+
+
+def _player_config():
+    """站方播放器配置: 线路代码 -> {ps(0直链/1解析), parse(解析口模板)}。"""
+    if _PCFG['v'] is not None:
+        return _PCFG['v']
+    cfg = {}
+    try:
+        txt = _fetch(_host() + '/static/js/playerconfig.js', timeout=8)
+        for m in re.finditer(r'"([A-Za-z0-9_]+)"\s*:\s*\{([^{}]*)\}', txt):
+            body = m.group(2)
+            ps = re.search(r'"ps"\s*:\s*"(\d+)"', body)
+            pa = re.search(r'"parse"\s*:\s*"([^"]*)"', body)
+            cfg[m.group(1)] = {
+                'ps': ps.group(1) if ps else '',
+                'parse': pa.group(1).replace('\\/', '/') if pa else ''}
+    except Exception:
+        pass
+    _PCFG['v'] = cfg
+    return cfg
+
+
+def _resolve_token(parse_tpl, token, play_page):
+    """解析型线路换链: 播放器页拿 data-te, POST mplayer.php 换真地址。"""
+    purl = parse_tpl + token
+    origin = '/'.join(purl.split('/')[:3])
+    html = _fetch(purl, timeout=10, referer=play_page)
+    mu = re.search(r'data-u="([^"]+)"', html)
+    mt = re.search(r'data-te="([^"]+)"', html)
+    if not mt:
+        return ''
+    data = urllib.parse.urlencode(
+        {'url': mu.group(1) if mu else token,
+         'token': mt.group(1)}).encode('utf-8')
+    txt = _fetch(origin + '/player/mplayer.php', timeout=10,
+                 referer=purl, data=data)
+    try:
+        d = json.loads(txt)
+    except Exception:
+        return ''
+    if str(d.get('code')) != '200':
+        return ''
+    return str(d.get('url') or '')
+
+
+def _is_media(u):
+    return bool(re.search(r'\.(m3u8|mp4|flv|mp3|m4a)(\?|$)', u)) or \
+        '.m3u8' in u
 
 
 # ---------------- 🔧检测 ----------------
@@ -268,8 +328,19 @@ def _ck_body():
         try:
             d = json.loads(m.group(1))
             u = str(d.get('url') or '')
-            _ck_add(bool(u), '线路代码 %s，取址%s %s' % (
-                d.get('from'), '成功' if u else '为空', u[:60]))
+            if _is_media(u):
+                _ck_add(True, '线路代码 %s 直链可播 %s' % (d.get('from'),
+                                                           u[:60]))
+            else:
+                ent = _player_config().get(str(d.get('from') or '')) or {}
+                if ent.get('ps') == '1' and ent.get('parse') and u:
+                    real = _resolve_token(ent['parse'], u, purl)
+                    _ck_add(bool(real), '线路代码 %s 解析型，换链%s %s' % (
+                        d.get('from'), '成功' if real else '失败',
+                        real[:60]))
+                else:
+                    _ck_add(bool(u), '线路代码 %s，取址%s %s' % (
+                        d.get('from'), '成功' if u else '为空', u[:60]))
         except Exception:
             _ck_add(False, 'player_aaaa 解析失败')
     else:
@@ -405,9 +476,25 @@ class Spider(_Base):
                     base64.b64decode(u).decode('utf-8', 'ignore'))
         except Exception:
             pass
-        if re.search(r'\.(m3u8|mp4|flv|mp3|m4a)(\?|$)', u) or '.m3u8' in u:
+        if _is_media(u):
             return {'parse': 0, 'url': u,
                     'header': {'User-Agent': UA, 'Referer': _host() + '/'}}
+        # 非直链(令牌): 按站方播放器配置换链
+        ent = _player_config().get(str(d.get('from') or '')) or {}
+        tpl = ent.get('parse') or ''
+        if ent.get('ps') == '1' and tpl and u:
+            if '/player/' in tpl:
+                real = ''
+                try:
+                    real = _resolve_token(tpl, u, purl)
+                except Exception:
+                    real = ''
+                if real.startswith('http'):
+                    return {'parse': 0, 'url': real,
+                            'header': {'User-Agent': UA,
+                                       'Referer': _host() + '/'}}
+                return {'parse': 1, 'url': tpl + u}
+            return {'parse': 1, 'url': tpl + u}
         if u.startswith('http'):
             return {'parse': 1, 'url': u}
         return {'parse': 1, 'url': purl}

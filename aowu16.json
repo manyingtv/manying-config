@@ -23,13 +23,13 @@
       "changeable": 0
     },
     {
-      "key": "枫叶",
-      "name": "枫叶",
+      "key": "Wangwang",
+      "name": "旺旺",
       "type": 3,
-      "api": "./py/枫叶.py",
+      "api": "./py/旺旺.py",
       "searchable": 0,
       "quickSearch": 0,
-      "changeable": 1
+      "changeable": 0
     },
     {
       "key": "Shixiong",
@@ -50,10 +50,10 @@
       "changeable": 0
     },
     {
-      "key": "Duoduo",
-      "name": "多多影视app",
+      "key": "KekeYs",
+      "name": "可可影视",
       "type": 3,
-      "api": "./py/多多影视.py",
+      "api": "./py/可可影视.py",
       "searchable": 1,
       "quickSearch": 0,
       "changeable": 0
@@ -68,20 +68,20 @@
       "changeable": 0
     },
     {
-      "key": "KekeYs",
-      "name": "可可影视",
+      "key": "枫叶",
+      "name": "枫叶",
       "type": 3,
-      "api": "./py/可可影视.py",
-      "searchable": 1,
+      "api": "./py/枫叶.py",
+      "searchable": 0,
       "quickSearch": 0,
-      "changeable": 0
+      "changeable": 1
     },
     {
-      "key": "Wangwang",
-      "name": "旺旺",
+      "key": "Duoduo",
+      "name": "多多影视app",
       "type": 3,
-      "api": "./py/旺旺.py",
-      "searchable": 0,
+      "api": "./py/多多影视.py",
+      "searchable": 1,
       "quickSearch": 0,
       "changeable": 0
     },

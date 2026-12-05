@@ -104,6 +104,60 @@
       "changeable": 0
     },
     {
+      "key": "YS",
+      "name": "YS影视",
+      "type": 3,
+      "api": "./py/YS影视.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "Juxiafan",
+      "name": "剧下饭app",
+      "type": 3,
+      "api": "./py/剧下饭.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "Languang",
+      "name": "蓝光",
+      "type": 3,
+      "api": "./py/蓝光.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "Libvio",
+      "name": "LIBVIO",
+      "type": 3,
+      "api": "./py/LIBVIO.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "Gulu",
+      "name": "咕噜app",
+      "type": 3,
+      "api": "./py/咕噜.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "Zhuijutu",
+      "name": "追剧兔",
+      "type": 3,
+      "api": "./py/追剧兔.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "name": "🔆┃橘汁┃快速",
       "key": "Juzhi",
       "type": 3,

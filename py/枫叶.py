@@ -81,9 +81,28 @@ def _html(url):
     return html
 
 
-def _classes():
+_FALLBACK_CLASSES = [{'type_id': '1', 'type_name': '电影'},
+                     {'type_id': '2', 'type_name': '连续剧'},
+                     {'type_id': '3', 'type_name': '综艺'},
+                     {'type_id': '4', 'type_name': '动漫'},
+                     {'type_id': '5', 'type_name': '纪录片'}]
+_DISC = {'started': False, 'thread': None}
+
+
+def _classes(wait=False):
     if _CLASSES['v'] is not None:
         return _CLASSES['v']
+    if not _DISC['started']:
+        _DISC['started'] = True
+        t = threading.Thread(target=_discover, daemon=True)
+        _DISC['thread'] = t
+        t.start()
+    if wait and _DISC['thread'] is not None:
+        _DISC['thread'].join(5)
+    return _CLASSES['v'] or _FALLBACK_CLASSES
+
+
+def _discover():
     found = {}
 
     def probe(tid):
@@ -113,16 +132,11 @@ def _classes():
     for t in ths:
         t.start()
     for t in ths:
-        t.join(6)
+        t.join(8)
     out = [{'type_id': str(t), 'type_name': found[t]}
            for t in sorted(found)]
-    if not out:
-        out = [{'type_id': '1', 'type_name': '电影'},
-               {'type_id': '2', 'type_name': '连续剧'},
-               {'type_id': '3', 'type_name': '综艺'},
-               {'type_id': '4', 'type_name': '动漫'}]
-    _CLASSES['v'] = out
-    return out
+    if out:
+        _CLASSES['v'] = out
 
 
 def _card(v):
@@ -225,7 +239,7 @@ def _ck_body():
     hl = home.get('list') or []
     _ck_add(bool(hl), '最新列表 %d 条，总库 %s' % (len(hl), home.get('total')))
     # 3 分类: 第一个官方分类
-    cls = _classes()
+    cls = _classes(wait=True)
     tid = cls[0]['type_id'] if cls else '1'
     cat = _ajax({'mid': 1, 'tid': tid, 'page': 1, 'limit': 10})
     cl = cat.get('list') or []
@@ -267,11 +281,9 @@ class Spider(_Base):
         return '枫叶'
 
     def init(self, extend=''):
-        _ck_start(self)
         return None
 
     def homeContent(self, filter=True):
-        _ck_start(self)
         cls = [{'type_id': '__check__', 'type_name': '🔧检测'}] + _classes()
         lst = []
         try:

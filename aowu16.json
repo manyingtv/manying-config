@@ -23,15 +23,6 @@
       "changeable": 0
     },
     {
-      "key": "Wangwang",
-      "name": "旺旺",
-      "type": 3,
-      "api": "./py/旺旺.py",
-      "searchable": 0,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
       "key": "Shixiong",
       "name": "师兄app",
       "type": 3,
@@ -68,15 +59,6 @@
       "changeable": 0
     },
     {
-      "key": "枫叶",
-      "name": "枫叶",
-      "type": 3,
-      "api": "./py/枫叶.py",
-      "searchable": 0,
-      "quickSearch": 0,
-      "changeable": 1
-    },
-    {
       "key": "Duoduo",
       "name": "多多影视app",
       "type": 3,
@@ -86,10 +68,19 @@
       "changeable": 0
     },
     {
-      "key": "Dongpiandi",
-      "name": "懂片帝",
+      "key": "Wangwang",
+      "name": "旺旺",
       "type": 3,
-      "api": "./py/懂片帝.py",
+      "api": "./py/旺旺.py",
+      "searchable": 0,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
+      "key": "Languang",
+      "name": "蓝光",
+      "type": 3,
+      "api": "./py/蓝光.py",
       "searchable": 1,
       "quickSearch": 0,
       "changeable": 0
@@ -104,19 +95,19 @@
       "changeable": 0
     },
     {
-      "key": "Juxiafan",
-      "name": "剧下饭app",
+      "key": "Zhuijutu",
+      "name": "追剧兔",
       "type": 3,
-      "api": "./py/剧下饭.py",
+      "api": "./py/追剧兔.py",
       "searchable": 1,
       "quickSearch": 0,
       "changeable": 0
     },
     {
-      "key": "Languang",
-      "name": "蓝光",
+      "key": "Dongpiandi",
+      "name": "懂片帝",
       "type": 3,
-      "api": "./py/蓝光.py",
+      "api": "./py/懂片帝.py",
       "searchable": 1,
       "quickSearch": 0,
       "changeable": 0
@@ -131,13 +122,22 @@
       "changeable": 0
     },
     {
-      "key": "Zhuijutu",
-      "name": "追剧兔",
+      "key": "Juxiafan",
+      "name": "剧下饭app",
       "type": 3,
-      "api": "./py/追剧兔.py",
+      "api": "./py/剧下饭.py",
       "searchable": 1,
       "quickSearch": 0,
       "changeable": 0
+    },
+    {
+      "key": "枫叶",
+      "name": "枫叶",
+      "type": 3,
+      "api": "./py/枫叶.py",
+      "searchable": 0,
+      "quickSearch": 0,
+      "changeable": 1
     },
     {
       "key": "Quanzhan",

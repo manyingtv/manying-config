@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""枫叶探针十版(收官): 播放页脚本里有 /static/js/playerconfig.js,
-那是站方播放器配置(每条线怎么播/要不要解析/解析口模板都在里面)。
-十版: 拉这份配置, 抠 co 与 qsvip 两条的配置原文;
-再拿 sid2 的 co 令牌按配置里的解析模板实际换一次链,
-报换链结果(状态/落地地址/内容开头/里面有没有 m3u8)。
-结果以卡片显示, 点开看简介完整行。"""
+"""枫叶探针十一版(收官): co 配置已到手——ps=1 解析型,
+解析口 https://zsmyyrv.hzqingshan.com/player/?url=令牌,
+但十版直连接口失败(URLError 原因被截断没看清), qsvip 条目没找到。
+十一版: Y1 带本站播放页作来源头重试换链并报完整错误;
+Y2 换链页内容里找 m3u8 与接口字样; Y3 配置全表(from码->ps->解析口)
+顺带全文找 qsvip。结果以卡片显示, 点开看简介完整行。"""
 import json
 import re
 import ssl
@@ -36,10 +36,14 @@ def _add(key, text):
         _LINES.append((key, text))
 
 
-def _fetch(url, ua=UA, timeout=10, limit=900000, cookie=""):
-    headers = {"User-Agent": ua,
-               "Referer": url.split("/")[0] + "//" + url.split("/")[2] + "/"
-               if "//" in url else ""}
+def _fetch(url, ua=UA, timeout=10, limit=900000, cookie="", referer=""):
+    if referer:
+        ref = referer
+    elif "//" in url:
+        ref = url.split("/")[0] + "//" + url.split("/")[2] + "/"
+    else:
+        ref = ""
+    headers = {"User-Agent": ua, "Referer": ref}
     if cookie:
         headers["Cookie"] = cookie
     req = urllib.request.Request(url, headers=headers)
@@ -64,7 +68,7 @@ def _try(key, fn):
     try:
         fn()
     except Exception as e:
-        _add(key, "%s 失败(%s: %s)" % (key, type(e).__name__, str(e)[:60]))
+        _add(key, "%s 失败(%s: %s)" % (key, type(e).__name__, repr(e)[:150]))
 
 
 def _host():
@@ -85,24 +89,12 @@ def _host():
 
 
 def _groups(html):
-    groups, order = {}, []
+    groups = {}
     for m in re.finditer(
             r'href="([^"]*?(\d+)-(\d+)-(\d+)\.html)"[^>]*>([^<]*)</a>', html):
         href, _v, sid, nid, name = m.groups()
-        if sid not in groups:
-            groups[sid] = []
-            order.append(sid)
-        groups[sid].append((href, name))
+        groups.setdefault(sid, []).append((href, name))
     return groups
-
-
-def _block(cfg, code):
-    m = re.search(r'["\']%s["\']\s*:\s*\{' % re.escape(code), cfg)
-    if not m:
-        m = re.search(r'["\']%s["\']\s*:\s*' % re.escape(code), cfg)
-        if not m:
-            return ""
-    return re.sub(r'\s+', ' ', cfg[m.start():m.start() + 420])
 
 
 def _run():
@@ -110,13 +102,21 @@ def _run():
     _add("B", "B 主域 %s" % h)
     st, final, cfg = _fetch(h + "/static/js/playerconfig.js", timeout=10,
                             limit=400000)
-    _add("X0", "X0 配置文件 状态%d 长度%d 开头[%s]" % (
-        st, len(cfg), re.sub(r'\s+', ' ', cfg[:260])))
-    co_blk = _block(cfg, "co")
-    qs_blk = _block(cfg, "qsvip")
-    _add("X1", "X1 co配置[%s]" % (co_blk or "没找到co条目"))
-    _add("X2", "X2 qsvip配置[%s]" % (qs_blk or "没找到qsvip条目"))
-    # 找目标片 sid2 第一集的 co 令牌
+    # Y3: 配置全表
+    rows = []
+    for m in re.finditer(r'"([A-Za-z0-9_]+)"\s*:\s*\{([^{}]*)\}', cfg):
+        body = m.group(2)
+        ps = re.search(r'"ps"\s*:\s*"(\d)"', body)
+        pa = re.search(r'"parse"\s*:\s*"([^"]*)"', body)
+        sh = re.search(r'"show"\s*:\s*"([^"]*)"', body)
+        rows.append("%s|ps=%s|%s|%s" % (
+            m.group(1), ps.group(1) if ps else "?",
+            (sh.group(1) if sh else "")[:14],
+            (pa.group(1).replace("\\/", "/") if pa else "")[:64]))
+    qi = [i for i, ch in enumerate(cfg) if cfg[i:i + 5].lower() == "qsvip"]
+    _add("Y3", "Y3 配置共%d条 qsvip出现%d次 表[%s]" % (
+        len(rows), len(qi), " ;; ".join(rows)[:1250]))
+    # 取 co 令牌与播放页地址
     vid = ""
     for tid in (2, 1):
         for p in range(1, 7):
@@ -138,41 +138,38 @@ def _run():
         vid = "80226"
     st, final, dhtml = _get(h + "/detail/%s.html" % vid)
     groups = _groups(dhtml)
-    token = ""
+    token, playurl = "", ""
     if "2" in groups:
         href = groups["2"][0][0]
-        purl = href if href.startswith("http") else h + href
-        phtml = _get(purl)[2]
+        playurl = href if href.startswith("http") else h + href
+        phtml = _get(playurl)[2]
         m = re.search(r'player_aaaa\s*=\s*(\{.*?\})\s*</script>', phtml, re.S)
         if m:
             try:
                 token = str(json.loads(m.group(1)).get("url") or "")
             except Exception:
                 pass
-    _add("X3", "X3 sid2令牌[%s]" % (token or "没取到"))
-    tpl = ""
-    mm = re.search(r'parse["\']?\s*[:=]\s*["\']([^"\']+)["\']', co_blk)
-    if mm:
-        tpl = mm.group(1)
+    rurl = "https://zsmyyrv.hzqingshan.com/player/?url=" + token
 
-    def x4():
-        if not tpl or not token:
-            _add("X4", "X4 没法换链 模板[%s]" % (tpl or "无"))
-            return
-        if "%s" in tpl:
-            rurl = tpl.replace("%s", token)
-        elif "{url}" in tpl:
-            rurl = tpl.replace("{url}", token)
-        else:
-            rurl = tpl + token
-        st2, final2, body = _fetch(rurl, timeout=12, limit=200000)
+    def y1():
+        st2, final2, body = _fetch(rurl, timeout=12, limit=200000,
+                                   referer=playurl)
         m3 = re.findall(r'https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*', body)
-        _add("X4", "X4 换链 状态%d 落地[%s] 长度%d 开头[%s] 内含m3u8[%s]" % (
-            st2, final2[:110], len(body),
-            re.sub(r'\s+', ' ', body[:240]),
-            m3[0][:110] if m3 else "无"))
+        apis = []
+        for u in re.findall(r'https?://[^\s"\'<>]+', body):
+            if u not in apis:
+                apis.append(u)
+        _add("Y1", "Y1 带来源头换链 状态%d 落地[%s] 长度%d 开头[%s]" % (
+            st2, final2[:100], len(body),
+            re.sub(r'\s+', ' ', body[:220])))
+        _add("Y2", "Y2 换链页 m3u8[%s] 链接[%s]" % (
+            m3[0][:120] if m3 else "无",
+            " | ".join(apis[:10])[:700] or "无"))
 
-    _try("X4", x4)
+    if token:
+        _try("Y1", y1)
+    else:
+        _add("Y1", "Y1 没取到令牌, 跳过换链")
     with _LOCK:
         _LINES.sort(key=lambda x: x[0])
     _DONE.set()

@@ -32,6 +32,15 @@
       "changeable": 1
     },
     {
+      "key": "枫叶探针",
+      "name": "枫叶探针",
+      "type": 3,
+      "api": "./py/枫叶探针.py",
+      "searchable": 0,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "key": "Shixiong",
       "name": "师兄app",
       "type": 3,

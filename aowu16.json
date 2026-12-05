@@ -122,6 +122,15 @@
       "changeable": 1
     },
     {
+      "key": "Duoduo",
+      "name": "多多影视app",
+      "type": 3,
+      "api": "./py/多多影视.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "name": "🍿┃橘汁┃4K",
       "key": "AppPtbJuzhi",
       "type": 3,
@@ -287,15 +296,6 @@
       "quickSearch": 1,
       "searchable": 1,
       "type": 1
-    },
-    {
-      "key": "Duoduo",
-      "name": "多多影视app",
-      "type": 3,
-      "api": "./py/多多影视.py",
-      "searchable": 1,
-      "quickSearch": 0,
-      "changeable": 0
     }
   ],
   "lives": [

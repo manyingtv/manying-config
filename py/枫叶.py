@@ -224,6 +224,18 @@ def _player_config():
 
 
 def _resolve_token(parse_tpl, token, play_page):
+    """换链带一次重试: 首次冷连接失败时, 换新 te 再试一遍。"""
+    for _ in range(2):
+        try:
+            r = _resolve_once(parse_tpl, token, play_page)
+        except Exception:
+            r = ''
+        if r:
+            return r
+    return ''
+
+
+def _resolve_once(parse_tpl, token, play_page):
     """解析型线路换链: 播放器页拿 data-te, POST mplayer.php 换真地址。"""
     purl = parse_tpl + token
     origin = '/'.join(purl.split('/')[:3])
@@ -410,6 +422,9 @@ class Spider(_Base):
             return {'list': [{'vod_id': vid, 'vod_name': '检测结果',
                               'vod_pic': '', 'vod_content': content}]}
         html = _html(_host() + '/detail/%s.html' % vid)
+        if _PCFG['v'] is None:
+            # 预热播放器配置, 省得第一次点解析型线路时现拉、超时失败
+            threading.Thread(target=_player_config, daemon=True).start()
         mt = re.search(r'<title>([^<]+)</title>', html)
         title = mt.group(1) if mt else ''
         mn = re.search(r'《([^》]+)》', title)

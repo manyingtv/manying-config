@@ -1,10 +1,8 @@
 # -*- coding: utf-8 -*-
-"""枫叶探针十一版(收官): co 配置已到手——ps=1 解析型,
-解析口 https://zsmyyrv.hzqingshan.com/player/?url=令牌,
-但十版直连接口失败(URLError 原因被截断没看清), qsvip 条目没找到。
-十一版: Y1 带本站播放页作来源头重试换链并报完整错误;
-Y2 换链页内容里找 m3u8 与接口字样; Y3 配置全表(from码->ps->解析口)
-顺带全文找 qsvip。结果以卡片显示, 点开看简介完整行。"""
+"""枫叶探针十二版(收官): 青山换链页带来源头能打开(200, 只有1275字,
+开头是 Player, 页里没 m3u8)——把这 1275 字整页 dump 出来看它到底
+怎么换链; 另扒 qsvip 那组播放页的完整脚本清单(找第二份配置)。
+结果以卡片显示, 点开看简介完整行。"""
 import json
 import re
 import ssl
@@ -22,6 +20,7 @@ UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
       "Mobile/15E148 Safari/604.1")
 HOSTS = ["https://zzztool.com", "https://cadkssb.com"]
 TARGET = "多喜一家人"
+QS_HOST = "https://zsmyyrv.hzqingshan.com"
 _CTX = ssl.create_default_context()
 _CTX.check_hostname = False
 _CTX.verify_mode = ssl.CERT_NONE
@@ -49,18 +48,19 @@ def _fetch(url, ua=UA, timeout=10, limit=900000, cookie="", referer=""):
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
         data = r.read(limit)
-        return r.status, r.geturl(), data.decode("utf-8", "ignore")
+        return r.status, r.geturl(), data.decode("utf-8", "ignore"), \
+            r.headers.get("Content-Type", "")
 
 
 def _get(url, timeout=10, limit=900000):
-    st, final, html = _fetch(url, timeout=timeout, limit=limit,
-                             cookie=_ST["cookie"])
+    st, final, html, _ct = _fetch(url, timeout=timeout, limit=limit,
+                                  cookie=_ST["cookie"])
     if "pddf_t" in html and len(html) < 6000:
         m = re.search(r'var\s+t\s*=\s*"([0-9a-fA-F]{16,})"', html)
         if m:
             _ST["cookie"] = "pddf_t=" + m.group(1)
-            st, final, html = _fetch(url, timeout=timeout, limit=limit,
-                                     cookie=_ST["cookie"])
+            st, final, html, _ct = _fetch(url, timeout=timeout, limit=limit,
+                                          cookie=_ST["cookie"])
     return st, final, html
 
 
@@ -97,26 +97,19 @@ def _groups(html):
     return groups
 
 
+def _aaaa(phtml):
+    m = re.search(r'player_aaaa\s*=\s*(\{.*?\})\s*</script>', phtml, re.S)
+    if not m:
+        return {}
+    try:
+        return json.loads(m.group(1))
+    except Exception:
+        return {}
+
+
 def _run():
     h = _host()
     _add("B", "B 主域 %s" % h)
-    st, final, cfg = _fetch(h + "/static/js/playerconfig.js", timeout=10,
-                            limit=400000)
-    # Y3: 配置全表
-    rows = []
-    for m in re.finditer(r'"([A-Za-z0-9_]+)"\s*:\s*\{([^{}]*)\}', cfg):
-        body = m.group(2)
-        ps = re.search(r'"ps"\s*:\s*"(\d)"', body)
-        pa = re.search(r'"parse"\s*:\s*"([^"]*)"', body)
-        sh = re.search(r'"show"\s*:\s*"([^"]*)"', body)
-        rows.append("%s|ps=%s|%s|%s" % (
-            m.group(1), ps.group(1) if ps else "?",
-            (sh.group(1) if sh else "")[:14],
-            (pa.group(1).replace("\\/", "/") if pa else "")[:64]))
-    qi = [i for i, ch in enumerate(cfg) if cfg[i:i + 5].lower() == "qsvip"]
-    _add("Y3", "Y3 配置共%d条 qsvip出现%d次 表[%s]" % (
-        len(rows), len(qi), " ;; ".join(rows)[:1250]))
-    # 取 co 令牌与播放页地址
     vid = ""
     for tid in (2, 1):
         for p in range(1, 7):
@@ -142,34 +135,45 @@ def _run():
     if "2" in groups:
         href = groups["2"][0][0]
         playurl = href if href.startswith("http") else h + href
-        phtml = _get(playurl)[2]
-        m = re.search(r'player_aaaa\s*=\s*(\{.*?\})\s*</script>', phtml, re.S)
-        if m:
-            try:
-                token = str(json.loads(m.group(1)).get("url") or "")
-            except Exception:
-                pass
-    rurl = "https://zsmyyrv.hzqingshan.com/player/?url=" + token
+        token = str(_aaaa(_get(playurl)[2]).get("url") or "")
 
-    def y1():
-        st2, final2, body = _fetch(rurl, timeout=12, limit=200000,
-                                   referer=playurl)
-        m3 = re.findall(r'https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*', body)
-        apis = []
-        for u in re.findall(r'https?://[^\s"\'<>]+', body):
-            if u not in apis:
-                apis.append(u)
-        _add("Y1", "Y1 带来源头换链 状态%d 落地[%s] 长度%d 开头[%s]" % (
-            st2, final2[:100], len(body),
-            re.sub(r'\s+', ' ', body[:220])))
-        _add("Y2", "Y2 换链页 m3u8[%s] 链接[%s]" % (
-            m3[0][:120] if m3 else "无",
-            " | ".join(apis[:10])[:700] or "无"))
+    def z1():
+        rurl = QS_HOST + "/player/?url=" + token
+        st2, final2, body, ct = _fetch(rurl, timeout=12, limit=100000,
+                                       referer=playurl)
+        _add("Z1", "Z1 换链页 类型[%s] 全文[%s]" % (
+            ct, body[:1350]))
+        srcs = re.findall(r'src="([^"]+)"', body)
+        hits = []
+        for kw in ("api", ".php", "m3u8", "mp4", "fetch(", "ajax",
+                   "XMLHttpRequest", "url"):
+            for mm in re.finditer(re.escape(kw), body):
+                hits.append("%s…[%s]" % (kw, re.sub(
+                    r'\s+', ' ', body[max(0, mm.start() - 50):
+                                      mm.start() + 90])))
+                break
+        _add("Z2", "Z2 脚本[%s] 关键词[%s]" % (
+            " | ".join(srcs)[:600] or "无",
+            " ;; ".join(hits)[:900] or "无"))
+
+    def z3():
+        if "6" not in groups:
+            _add("Z3", "Z3 无sid6组")
+            return
+        href = groups["6"][0][0]
+        purl = href if href.startswith("http") else h + href
+        phtml = _get(purl)[2]
+        d = _aaaa(phtml)
+        srcs = re.findall(r'<script[^>]*src="([^"]+)"', phtml)
+        _add("Z3", "Z3 sid6 from=%s url开头[%s] 脚本[%s]" % (
+            d.get("from"), str(d.get("url") or "")[:50],
+            " | ".join(srcs)[:1200]))
 
     if token:
-        _try("Y1", y1)
+        _try("Z1", z1)
     else:
-        _add("Y1", "Y1 没取到令牌, 跳过换链")
+        _add("Z1", "Z1 没取到令牌")
+    _try("Z3", z3)
     with _LOCK:
         _LINES.sort(key=lambda x: x[0])
     _DONE.set()

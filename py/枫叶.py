@@ -197,7 +197,13 @@ def _line_names(html, count):
     names = cands[:count]
     while len(names) < count:
         names.append('线路%d' % (len(names) + 1))
-    return names
+    # 同名线路加序号区分: 壳按名字认选中线路, 两个同名会一起亮
+    seen = {}
+    out = []
+    for nm in names:
+        seen[nm] = seen.get(nm, 0) + 1
+        out.append(nm if seen[nm] == 1 else '%s%d' % (nm, seen[nm]))
+    return out
 
 
 _PCFG = {'v': None}

@@ -95,6 +95,15 @@
       "changeable": 0
     },
     {
+      "key": "Dongpiandi",
+      "name": "懂片帝",
+      "type": 3,
+      "api": "./py/懂片帝.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "name": "🔆┃橘汁┃快速",
       "key": "Juzhi",
       "type": 3,

@@ -77,33 +77,58 @@ def _measure_one(name, fname, tmpdir):
             except Exception:
                 hc = sp.homeContent()
             n = len(hc.get("list", []) or [])
+            first_vod = None
             try:
                 hv = sp.homeVideoContent()
-                n = max(n, len(hv.get("list", []) or []))
+                lst = hv.get("list", []) or []
+                n = max(n, len(lst))
+                if lst:
+                    first_vod = lst[0]
             except Exception:
                 pass
             if n == 0:
                 cls = [c for c in hc.get("class", []) if str(c.get("type_id")) != "jc"]
                 if cls:
                     cat = sp.categoryContent(str(cls[0].get("type_id")), "1", False, None)
-                    n = len(cat.get("list", []) or [])
+                    clst = cat.get("list", []) or []
+                    n = len(clst)
+                    if clst:
+                        first_vod = clst[0]
                     box["via_cat"] = cls[0].get("type_name", "")
             box["sec"] = time.time() - t0
             box["n"] = n
+            if first_vod:
+                t1 = time.time()
+                try:
+                    det = sp.detailContent([first_vod.get("vod_id")]).get("list", [])
+                    if det and det[0].get("vod_play_url"):
+                        fu = det[0].get("vod_play_url", "")
+                        ep = fu.split("#")[0]
+                        ep_id = ep.split("$", 1)[1] if "$" in ep else ""
+                        flag = str(det[0].get("vod_play_from", "")).split("$$$")[0]
+                        pr = sp.playerContent(flag, ep_id, None)
+                        box["play_ok"] = bool(pr.get("url"))
+                    else:
+                        box["play_ok"] = False
+                except Exception:
+                    box["play_ok"] = False
+                box["play_sec"] = time.time() - t1
         except Exception as e:
             box["err"] = str(e)[:80]
 
     th = threading.Thread(target=work, daemon=True)
     th.start()
-    th.join(20)
+    th.join(30)
     if th.is_alive():
-        row["note"] = "测速超时(20秒未返回)"
+        row["note"] = "测速超时(30秒未返回)"
         return row
     if "err" in box:
         row["note"] = "加载/运行出错: " + box["err"]
         return row
     row["sec"] = box.get("sec", 99.0)
     row["n"] = box.get("n", 0)
+    row["play_sec"] = box.get("play_sec")
+    row["play_ok"] = box.get("play_ok", False)
     row["ok"] = row["n"] > 0
     if box.get("via_cat"):
         row["note"] = "首页无片单, 改测分类「%s」" % box["via_cat"]
@@ -123,7 +148,15 @@ def _run_all():
             rows.append(_measure_one(name, fname, tmpdir))
         except Exception as e:
             rows.append({"name": name, "ok": False, "sec": None, "n": 0, "note": "异常: " + str(e)[:60]})
-    rows.sort(key=lambda r: (r["sec"] is None, r["sec"] if r["sec"] is not None else 999))
+    def score(r):
+        if r["sec"] is None:
+            return 9999.0
+        s = r["sec"]
+        if r.get("play_sec") is not None:
+            s += r["play_sec"] if r.get("play_ok") else 30.0
+        return s
+
+    rows.sort(key=score)
     with _LOCK:
         _STATE["rows"] = rows
         _STATE["done"] = True
@@ -139,13 +172,16 @@ def _start():
 
 def _row_text(r):
     if r["sec"] is None:
-        head = "❌ %s" % r["name"]
-    elif r["ok"] and r["sec"] <= 2:
-        head = "✅ %.1f秒 · %d条 · %s" % (r["sec"], r["n"], r["name"])
+        return "❌ %s" % r["name"]
+    play = ""
+    if r.get("play_sec") is not None:
+        play = " · 播放%s%.1f秒" % ("✅" if r.get("play_ok") else "❌", r["play_sec"])
+    if r["ok"] and r["sec"] <= 2:
+        head = "✅ 首页%.1f秒 · %d条%s · %s" % (r["sec"], r["n"], play, r["name"])
     elif r["ok"]:
-        head = "⚠️ %.1f秒 · %d条 · %s" % (r["sec"], r["n"], r["name"])
+        head = "⚠️ 首页%.1f秒 · %d条%s · %s" % (r["sec"], r["n"], play, r["name"])
     else:
-        head = "❌ %.1f秒 · 0条 · %s" % (r["sec"], r["name"])
+        head = "❌ 首页%.1f秒 · 0条%s · %s" % (r["sec"], play, r["name"])
     return head
 
 
@@ -155,10 +191,12 @@ def _cards():
                  "vod_remarks": "测速", "vod_content": "正在逐个站实测首页速度"}]
     out = []
     for i, r in enumerate(_STATE["rows"]):
-        detail = "%s\n耗时: %s\n条数: %d\n%s" % (
+        detail = "%s\n首页耗时: %s\n条数: %d\n播放: %s\n%s" % (
             r["name"],
             ("%.2f 秒" % r["sec"]) if r["sec"] is not None else "无结果",
-            r["n"], r["note"] or "正常")
+            r["n"],
+            ("%.2f 秒, %s" % (r["play_sec"], "取到地址" if r.get("play_ok") else "没取到")) if r.get("play_sec") is not None else "未测",
+            r["note"] or "正常")
         out.append({"vod_id": "jc%d" % i, "vod_name": _row_text(r), "vod_pic": "",
                     "vod_remarks": "测速", "vod_content": detail})
     return out

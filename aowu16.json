@@ -23,6 +23,15 @@
       "changeable": 0
     },
     {
+      "key": "Wangwang",
+      "name": "旺旺",
+      "type": 3,
+      "api": "./py/旺旺.py",
+      "searchable": 0,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "key": "Shixiong",
       "name": "师兄app",
       "type": 3,
@@ -64,15 +73,6 @@
       "type": 3,
       "api": "./py/多多影视.py",
       "searchable": 1,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
-      "key": "Wangwang",
-      "name": "旺旺",
-      "type": 3,
-      "api": "./py/旺旺.py",
-      "searchable": 0,
       "quickSearch": 0,
       "changeable": 0
     },

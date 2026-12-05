@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""枫叶探针六版(定向): 成品电视实测 蓝光/至臻 线路播不了、自营能播。
-六版专扒带蓝光/至臻线路的片子:
-S0 在电影最新三页里找一片带至臻或蓝光线路的;
-S1 这片的线路名清单 + 线路标签栏原始HTML片段;
-S2起 逐条线路第一集播放页: player_aaaa全文/iframe/解析字样。
+"""枫叶探针七版(定向收官): 六版没逮到带蓝光/至臻的片子(只扫了14部),
+且 player_aaaa 原文被600字截断没露出 url/from。
+七版: 扩大扫描(电影4页+剧集2页, 正文含至臻/蓝光即命中),
+命中后: T1 关键词前后原文片段(看线路名真实写法),
+T2起 每组首集播放页只报解析后的 from/encrypt/url开头/页内sid,
+并附播放页里 jx/parse/api 字样上下文(看有没有站方解析口)。
 结果以卡片显示, 点开看简介完整行。"""
 import json
 import re
@@ -95,97 +96,97 @@ def _groups(html):
     return [(sid, groups[sid]) for sid in order]
 
 
-def _line_names(html, count):
-    cands = []
-    pats = (r'href="javascript:[^"]*"[^>]*>([^<]{1,16})<',
-            r'role="tab"[^>]*>([^<]{1,16})<',
-            r'class="[^"]*(?:tab|line)[^"]*"[^>]*>\s*(?:<[^>]+>\s*)*'
-            r'([^<>\s][^<]{0,15})<')
-    for pat in pats:
-        for m in re.finditer(pat, html):
-            t = m.group(1).strip()
-            if not t or t in cands:
-                continue
-            if re.search(r'集|排序|播放|详情|简介|收藏|分享|下载|更多|全部|'
-                         r'更新|完结|连载|状态|首页|上一|下一|评论|报错', t):
-                continue
-            if re.fullmatch(r'[\d\s\.\-]+', t):
-                continue
-            cands.append(t)
-        if len(cands) >= count:
-            break
-    return cands
+def _text(html):
+    t = re.sub(r'<script.*?</script>', ' ', html or '', flags=re.S)
+    t = re.sub(r'<style.*?</style>', ' ', t, flags=re.S)
+    t = re.sub(r'<[^>]+>', ' ', t)
+    return re.sub(r'\s+', ' ', t)
 
 
-def _play_dump(key, h, sid, name, href):
+def _play_parse(key, h, sid, href):
     purl = href if href.startswith("http") else h + href
     st, final, phtml = _get(purl)
     m = re.search(r'player_aaaa\s*=\s*(\{.*?\})\s*</script>', phtml, re.S)
-    aaaa = m.group(1)[:600] if m else "无"
-    ifr = re.findall(r'<iframe[^>]+src="([^"]+)"', phtml)
-    jx = ""
-    mm = re.search(r'解析', phtml)
-    if mm:
-        jx = re.sub(r'\s+', ' ', phtml[max(0, mm.start() - 80):
-                                       mm.start() + 120])
-    vars_ = re.findall(r'var\s+\w*(?:url|play|config)\w*\s*=\s*'
-                       r'["\']([^"\']{10,120})["\']', phtml, re.I)
-    _add(key, "%s sid%s 线[%s] 播放页长度%d player_aaaa[%s] iframe[%s] "
-              "解析字样[%s] 变量[%s]" % (
-                  key, sid, name, len(phtml), aaaa,
-                  " | ".join(ifr[:2]) or "无", jx or "无",
-                  " | ".join(vars_[:3]) or "无"))
+    if not m:
+        _add(key, "%s sid%s 无player_aaaa 长度%d" % (key, sid, len(phtml)))
+        return
+    try:
+        d = json.loads(m.group(1))
+    except Exception:
+        _add(key, "%s sid%s player_aaaa解析失败 原文[%s]" % (
+            key, sid, m.group(1)[:200]))
+        return
+    u = str(d.get("url") or "")
+    ctx = ""
+    for kw in ("jx", "parse", "/api", "jiexi"):
+        mm = re.search(re.escape(kw), phtml, re.I)
+        if mm:
+            ctx = "%s…[%s]" % (kw, re.sub(
+                r'\s+', ' ', phtml[max(0, mm.start() - 60):
+                                   mm.start() + 110]))
+            break
+    _add(key, "%s sid%s from=%s encrypt=%s 页内sid=%s url长度%d url开头[%s] "
+              "url_next开头[%s] 解析痕迹[%s]" % (
+                  key, sid, d.get("from"), d.get("encrypt"), d.get("sid"),
+                  len(u), u[:110], str(d.get("url_next") or "")[:60],
+                  ctx or "无"))
 
 
 def _run():
     h = _host()
     _add("B", "B 主域 %s" % h)
     cands = []
-    for p in (1, 2, 3):
-        try:
-            d = json.loads(_fetch(
-                h + "/index.php/ajax/data?mid=1&tid=1&page=%d&limit=10" % p,
-                timeout=8)[2])
-            cands += d.get("list") or []
-        except Exception:
+    for tid, pages in ((1, (1, 2, 3, 4)), (2, (1, 2))):
+        for p in pages:
+            try:
+                d = json.loads(_fetch(
+                    h + "/index.php/ajax/data?mid=1&tid=%d&page=%d&limit=10"
+                    % (tid, p), timeout=8)[2])
+                cands += d.get("list") or []
+            except Exception:
+                break
+    hit = None
+    tried = 0
+    for v in cands:
+        if tried >= 30 or hit:
             break
-    hit, fallback = None, None
-    for v in cands[:14]:
         vid = str(v.get("vod_id") or "")
         if not vid:
             continue
+        tried += 1
         try:
             st, final, dhtml = _get(h + "/detail/%s.html" % vid)
         except Exception:
             continue
-        groups = _groups(dhtml)
-        if not groups:
-            continue
-        names = _line_names(dhtml, len(groups))
-        rec = (v.get("vod_name"), vid, dhtml, groups, names)
-        if fallback is None and len(groups) >= 3:
-            fallback = rec
-        if any(("至臻" in n or "蓝光" in n) for n in names):
-            hit = rec
-            break
-    rec = hit or fallback
-    if not rec:
-        _add("S0", "S0 三页里没找到多线路片子")
+        txt = _text(dhtml)
+        if "至臻" in txt or "蓝光" in txt:
+            hit = (v.get("vod_name"), vid, dhtml, txt)
+    if not hit:
+        _add("T0", "T0 扫了%d部都没带至臻/蓝光字样" % tried)
         _DONE.set()
         return
-    name, vid, dhtml, groups, names = rec
-    _add("S0", "S0 选中《%s》id=%s %s 线路名[%s] 共%d组" % (
-        name, vid, "命中至臻/蓝光" if hit else "未命中, 用三线片兜底",
-        "/".join(names), len(groups)))
-    pos = dhtml.find("tab")
-    seg = re.sub(r'\s+', ' ', dhtml[max(0, pos - 100):pos + 800]) \
-        if pos >= 0 else "无tab字样"
-    _add("S1", "S1 标签栏片段[%s]" % seg)
+    name, vid, dhtml, txt = hit
+    groups = _groups(dhtml)
+    _add("T0", "T0 命中《%s》id=%s 扫了%d部 选集%d组" % (
+        name, vid, tried, len(groups)))
+    segs = []
+    for kw in ("至臻", "蓝光"):
+        for mm in re.finditer(kw, dhtml):
+            segs.append("%s…[%s]" % (kw, re.sub(
+                r'\s+', ' ', dhtml[max(0, mm.start() - 200):
+                                   mm.start() + 200])))
+            break
+    ctxs = []
+    for kw in ("至臻", "蓝光"):
+        for mm in re.finditer(kw, txt):
+            ctxs.append(txt[max(0, mm.start() - 40):mm.start() + 60])
+            break
+    _add("T1", "T1 原文片段 %s || 纯文本上下文[%s]" % (
+        " ;; ".join(segs)[:1300] or "无", " | ".join(ctxs) or "无"))
     for i, (sid, eps) in enumerate(groups):
-        nm = names[i] if i < len(names) else "?"
-        _try("S%d" % (2 + i),
-             (lambda sid, nm, href: lambda: _play_dump(
-                 "S-play", h, sid, nm, href))(sid, nm, eps[0][0]))
+        _try("T%d" % (2 + i),
+             (lambda sid, href: lambda: _play_parse(
+                 "T-play", h, sid, href))(sid, eps[0][0]))
     with _LOCK:
         _LINES.sort(key=lambda x: x[0])
     _DONE.set()

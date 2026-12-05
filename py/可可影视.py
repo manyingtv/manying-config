@@ -371,3 +371,205 @@ class Spider(BaseSpider):
                     'header': {'User-Agent': UA}}
         # 抠不到直链时回退到播放页嗅探, 不白屏
         return {'parse': 1, 'jx': 1, 'url': url, 'header': HEADER}
+
+
+# ================= 🔧检测分类（站点自检） =================
+# 打开站点时后台自跑一轮：域名 / 首页 / 分类 / 详情 / 播放，逐项结论放在
+# 分类栏第一个「🔧检测」里，点开卡片看全文。结果只存内存，不落盘；
+# 每步走源文件自带的请求与超时，自检失败不影响正常使用。
+import threading as _ck_th
+import socket as _ck_socket
+from urllib.parse import urlsplit as _ck_urlsplit
+
+_CK = {'started': False, 'done': False, 'items': []}
+
+
+def _ck_add(name, ok, info):
+    _CK['items'].append({'name': name, 'ok': ok, 'info': str(info)})
+
+
+def _ck_hosts():
+    hosts = []
+
+    def _take(v):
+        if isinstance(v, str) and v.startswith('http'):
+            hosts.append(v)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                _take(x)
+        elif isinstance(v, dict):
+            for kk in ('host', 'url', 'api'):
+                if kk in v:
+                    _take(v.get(kk))
+
+    for k, v in list(globals().items()):
+        ku = str(k).upper()
+        if 'HOST' in ku or 'DOMAIN' in ku or ku in ('BASE', 'BASE_URL'):
+            _take(v)
+        elif isinstance(v, dict) and isinstance(v.get('host'), str):
+            _take(v.get('host'))
+    seen = set()
+    out = []
+    for h in hosts:
+        h = h.rstrip('/')
+        if h not in seen:
+            seen.add(h)
+            out.append(h)
+    return out[:4]
+
+
+def _ck_run(sp):
+    try:
+        hs = _ck_hosts()
+        if hs:
+            oks = []
+            msgs = []
+            for h in hs:
+                sp2 = _ck_urlsplit(h)
+                hn = sp2.hostname or ''
+                pt = sp2.port or (443 if sp2.scheme == 'https' else 80)
+                try:
+                    _ck_socket.create_connection((hn, pt), timeout=6).close()
+                    oks.append(True)
+                    msgs.append('%s:%s → 通' % (hn, pt))
+                except Exception as e:
+                    oks.append(False)
+                    msgs.append('%s:%s → %s: %s' % (hn, pt, type(e).__name__, e))
+            _ck_add('域名检测', any(oks), '；'.join(msgs))
+        else:
+            _ck_add('域名检测', None, '未取到域名表，跳过（看下面几项）')
+        home = None
+        try:
+            home = _ck_orig_home(sp, False)
+            ok = isinstance(home, dict) and bool(home.get('list') or home.get('class'))
+            nc = len(home.get('class', [])) if isinstance(home, dict) else 0
+            nl = len(home.get('list', [])) if isinstance(home, dict) else 0
+            _ck_add('首页检测', ok, '分类 %s 个，首页片单 %s 条' % (nc, nl))
+        except Exception as e:
+            _ck_add('首页检测', False, '%s: %s' % (type(e).__name__, e))
+        vod = None
+        classes = []
+        if isinstance(home, dict):
+            classes = [c for c in home.get('class', [])
+                       if str(c.get('type_id')) != '__check__']
+        if classes:
+            tid = str(classes[0].get('type_id'))
+            try:
+                cat = _ck_orig_cat(sp, tid, '1', False, {})
+                lst = cat.get('list', []) if isinstance(cat, dict) else []
+                if lst:
+                    vod = lst[0]
+                _ck_add('分类检测', bool(lst),
+                        '分类「%s」第一页 %s 条' % (classes[0].get('type_name'), len(lst)))
+            except Exception as e:
+                _ck_add('分类检测', False, '%s: %s' % (type(e).__name__, e))
+        else:
+            _ck_add('分类检测', False, '首页没拿到分类表')
+        det = None
+        if globals().get('_CK_NO_DETAIL'):
+            _ck_add('详情检测', None, '本站点开直接转全网搜索，没有详情页（设计如此）')
+            det = 'skip'
+        elif vod:
+            try:
+                d = _ck_orig_detail(sp, [vod.get('vod_id')])
+                dl = d.get('list', []) if isinstance(d, dict) else []
+                if dl:
+                    det = dl[0]
+                ok = bool(det) and bool(det.get('vod_play_url') or det.get('vod_play_from')
+                                         or det.get('vod_name'))
+                _ck_add('详情检测', ok,
+                        '%s：线路 %s' % (vod.get('vod_name'),
+                                        (det.get('vod_play_from') or '无') if det else '打不开'))
+            except Exception as e:
+                _ck_add('详情检测', False, '%s: %s' % (type(e).__name__, e))
+        else:
+            _ck_add('详情检测', False, '分类没拿到片子，跳过')
+        if det == 'skip':
+            _ck_add('播放检测', None, '本站不提供播放，跳过')
+        elif isinstance(det, dict) and det.get('vod_play_url'):
+            try:
+                flags = str(det.get('vod_play_from') or '').split('$$$')
+                groups = str(det.get('vod_play_url') or '').split('$$$')
+                flag = flags[0] if flags else ''
+                ep = groups[0].split('#')[0] if groups and groups[0] else ''
+                epid = ep.split('$', 1)[1] if '$' in ep else ep
+                pr = _ck_orig_player(sp, flag, epid, [])
+                url = pr.get('url') if isinstance(pr, dict) else None
+                _ck_add('播放检测', bool(url),
+                        '线路「%s」取址：%s %s' % (flag, '成功' if url else '空',
+                                                   str(url)[:80] if url else ''))
+            except Exception as e:
+                _ck_add('播放检测', False, '%s: %s' % (type(e).__name__, e))
+        elif det:
+            _ck_add('播放检测', None, '本站无播放线路（只做推荐/展示），跳过')
+        else:
+            _ck_add('播放检测', False, '详情没打开，跳过')
+    except Exception as e:
+        _ck_add('检测异常', False, '%s: %s' % (type(e).__name__, e))
+    finally:
+        _CK['done'] = True
+
+
+_ck_orig_home = Spider.homeContent
+_ck_orig_cat = Spider.categoryContent
+_ck_orig_detail = Spider.detailContent
+_ck_orig_player = Spider.playerContent
+
+
+def _ck_home(self, filter=True):
+    if not _CK['started']:
+        _CK['started'] = True
+        _ck_th.Thread(target=_ck_run, args=(self,), daemon=True).start()
+    res = _ck_orig_home(self, filter)
+    if isinstance(res, dict) and isinstance(res.get('class'), list):
+        cls = [c for c in res['class'] if str(c.get('type_id')) != '__check__']
+        res['class'] = [{'type_id': '__check__', 'type_name': '🔧检测'}] + cls
+    return res
+
+
+Spider.homeContent = _ck_home
+
+
+def _ck_cat(self, tid, pg='1', filter=False, extend=None):
+    if str(tid) == '__check__':
+        cards = []
+        if not _CK['done']:
+            cards.append({'vod_id': '__check_running__',
+                          'vod_name': '⏳ 检测进行中…', 'vod_pic': '',
+                          'vod_remarks': '稍等几秒，退出重进看结果'})
+        for i, it in enumerate(_CK['items']):
+            mark = '✅' if it['ok'] is True else ('❌' if it['ok'] is False else '⚪')
+            cards.append({'vod_id': '__check_%d' % i,
+                          'vod_name': '%s %s' % (mark, it['name']),
+                          'vod_pic': '', 'vod_remarks': it['info'][:60]})
+        if _CK['done'] and not cards:
+            cards.append({'vod_id': '__check_none__', 'vod_name': '⚪ 暂无结果',
+                          'vod_pic': '', 'vod_remarks': ''})
+        return {'list': cards, 'page': 1, 'pagecount': 1,
+                'limit': len(cards), 'total': len(cards)}
+    return _ck_orig_cat(self, tid, pg, filter, extend)
+
+
+Spider.categoryContent = _ck_cat
+
+
+def _ck_detail(self, ids):
+    if ids and str(ids[0]).startswith('__check_'):
+        idx = str(ids[0])
+        if idx == '__check_running__':
+            return {'list': [{'vod_id': idx, 'vod_name': '⏳ 检测进行中',
+                              'vod_content': '检测还在后台跑，稍等几秒退出重进。'}]}
+        try:
+            i = int(idx.rsplit('_', 1)[1])
+            it = _CK['items'][i]
+            mark = '✅ 通过' if it['ok'] is True else ('❌ 失败' if it['ok'] is False else '⚪ 跳过')
+            return {'list': [{'vod_id': idx,
+                              'vod_name': '%s：%s' % (it['name'], mark),
+                              'vod_content': it['info']}]}
+        except Exception:
+            return {'list': [{'vod_id': idx, 'vod_name': '检测结果',
+                              'vod_content': '结果已过期，重新打开站点再看。'}]}
+    return _ck_orig_detail(self, ids)
+
+
+Spider.detailContent = _ck_detail

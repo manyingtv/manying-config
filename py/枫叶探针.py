@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
-"""枫叶探针: 一次测全改版后的新结构 (在电视上直连跑, 站点封代理IP,
-云端看不到, 只能靠电视抓):
-A 发布页vip1949全部链接 / B 各域名首页(手机+电脑UA)链接规律 /
-C 首页链接样本 / D 分类旧ajax / E 分类页旧新路径 / F 详情页线路与
-选集链接规律 / G 播放页player_aaaa与直链 / H 旧解析商死活 / I 搜索。
+"""枫叶探针二版: 一版已定性 首页/详情页都是JS空壳、分类ajax旧接口还活着。
+二版专挖数据通道:
+J ajax系详情数据三路(ajax/data带ids / provide ac=detail / ac=videolist),
+拿 vod_play_from 与 vod_play_url 原文;
+K ajax搜索(wd参数) / L ajax无tid最新列表 / O 备用域cadkssb的ajax;
+M 详情页与播放页的老式MacCMS路径与新短路径扒皮(长度/选集规律/脚本/iframe);
+N 详情空壳页的JS包挖接口路径与外部域名。
 结果以卡片显示, 点开看简介完整行。"""
 import json
 import re
@@ -20,22 +22,14 @@ except Exception:
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
       "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 "
       "Mobile/15E148 Safari/604.1")
-UA_PC = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-         "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
-HOSTS = ["https://zzztool.com", "https://www.zzztool.com",
-         "http://zzztool.com", "http://www.zzztool.com",
-         "https://cadkssb.com", "https://www.cadkssb.com",
-         "http://cadkssb.com",
-         "https://www.maihaolian.com", "http://www.maihaolian.com",
-         "https://maihaolian.com", "http://maihaolian.com"]
+HOSTS = ["https://zzztool.com", "https://cadkssb.com"]
 _CTX = ssl.create_default_context()
 _CTX.check_hostname = False
 _CTX.verify_mode = ssl.CERT_NONE
 _LINES = []
 _DONE = threading.Event()
 _LOCK = threading.Lock()
-_HOME = {"host": "", "html": ""}
-_AJAX_ID = {"id": ""}
+_ST = {"host": "", "vid": "98936"}
 
 
 def _add(key, text):
@@ -59,221 +53,186 @@ def _try(key, fn):
         _add(key, "%s 失败(%s: %s)" % (key, type(e).__name__, str(e)[:60]))
 
 
-def _patterns(html):
-    pats = {}
-    for name, pat in (("detail", r"/detail/\d+"), ("post", r"/post/\d+"),
-                      ("play", r"/play/[\d-]+"), ("watch", r"/watch/[\d-]+"),
-                      ("type", r"/type/"), ("sort", r"/sort/"),
-                      ("voddetail", r"/vod/detail"),
-                      ("vodplay", r"/vod/play"),
-                      ("label", r"/label/")):
-        n = len(re.findall(pat, html or ""))
-        if n:
-            pats[name] = n
-    return ",".join("%s×%d" % (k, v) for k, v in pats.items()) or "无已知规律"
+def _host():
+    return _ST["host"] or HOSTS[0]
 
 
-def _home_job(idx, host, ua, tag):
-    key = "B%d" % idx
-    st, final, html = _fetch(host + "/", ua)
-    _add(key, "%s %s 首页[%s] 状态%s 长度%d 跳转%s 规律[%s]" % (
-        key, tag, host, st, len(html), final if final != host + "/" else "无",
-        _patterns(html)))
-    if ua == UA and len(html) > 1000:
-        with _LOCK:
-            cur = HOSTS.index(_HOME["host"]) if _HOME["host"] in HOSTS else 99
-            if HOSTS.index(host) < cur:
-                _HOME["host"], _HOME["html"] = host, html
+def _playinfo(key, txt):
+    """JSON 里找播放字段并回报; 找不到就报字段名清单。"""
+    try:
+        d = json.loads(txt)
+    except Exception:
+        _add(key, "%s 非JSON 开头[%s]" % (
+            key, re.sub(r'\s+', ' ', txt[:100])))
+        return
+    lst = d.get("list") or []
+    if not lst:
+        _add(key, "%s JSON code=%s total=%s 无list 开头[%s]" % (
+            key, d.get("code"), d.get("total"),
+            re.sub(r'\s+', ' ', txt[:120])))
+        return
+    v = lst[0]
+    pf = str(v.get("vod_play_from") or "")
+    pu = str(v.get("vod_play_url") or "")
+    _add(key, "%s code=%s total=%s 首条 id=%s 名=%s 线路[%s] "
+              "play_url前240字[%s] 字段[%s]" % (
+                  key, d.get("code"), d.get("total"), v.get("vod_id"),
+                  v.get("vod_name"), pf, pu[:240],
+                  ",".join(sorted(v.keys()))[:200]))
 
 
-def _vip_job():
-    key = "A"
-    st, final, html = _fetch("https://vip1949.com", UA, timeout=12)
-    links = re.findall(r'href="([^"]+)"', html)
-    doms = sorted(set(re.findall(
-        r'[a-zA-Z0-9][a-zA-Z0-9.-]+\.(?:com|cc|net|xyz|top|vip|site|online|io|tv|fun|pro)',
-        re.sub(r'<[^>]+>', ' ', html))))
-    _add(key, "%s 发布页 状态%s 长度%d 链接[%s] 域名[%s]" % (
-        key, st, len(html), " | ".join(links[:12]) or "无",
-        ",".join(doms[:15]) or "无"))
+def _pick_host():
+    for h in HOSTS:
+        try:
+            st, final, txt = _fetch(
+                h + "/index.php/ajax/data?mid=1&tid=1&page=1&limit=10",
+                UA, timeout=8)
+            d = json.loads(txt)
+            if d.get("list"):
+                _ST["host"] = h
+                _ST["vid"] = str(d["list"][0].get("vod_id") or "98936")
+                _add("B", "B 主域选定 %s (ajax 状态%s total=%s 首条id=%s)"
+                     % (h, st, d.get("total"), _ST["vid"]))
+                return
+        except Exception as e:
+            _add("B", "B %s ajax失败(%s)" % (h, type(e).__name__))
+    _add("B", "B 两域ajax都不通, 后续按 zzztool 硬测")
 
 
-def _ajax_job():
-    key = "D"
-    host = _HOME["host"] or HOSTS[0]
+def _j_jobs():
+    h, vid = _host(), _ST["vid"]
+    _try("J1", lambda: _playinfo("J1", _fetch(
+        h + "/index.php/ajax/data?mid=1&ids=" + vid, UA)[2]))
+    _try("J2", lambda: _playinfo("J2", _fetch(
+        h + "/api.php/provide/vod/?ac=detail&ids=" + vid, UA)[2]))
+    _try("J3", lambda: _playinfo("J3", _fetch(
+        h + "/api.php/provide/vod/?ac=videolist&ids=" + vid, UA)[2]))
+
+
+def _k_job():
+    h = _host()
+    wd = urllib.parse.quote("斗罗大陆")
     st, final, txt = _fetch(
-        host + "/index.php/ajax/data?mid=1&tid=1&page=1&limit=24", UA)
+        h + "/index.php/ajax/data?mid=1&wd=" + wd + "&page=1&limit=10", UA)
     try:
         d = json.loads(txt)
         lst = d.get("list") or []
-        if lst:
-            _AJAX_ID["id"] = str(lst[0].get("vod_id") or "")
-        _add(key, "%s 分类ajax旧接口 状态%s code=%s total=%s 本页%d条 "
-                  "首条 id=%s 名=%s" % (
-                      key, st, d.get("code"), d.get("total"), len(lst),
-                      _AJAX_ID["id"],
-                      (lst[0].get("vod_name") if lst else "") or ""))
+        names = ",".join(str(x.get("vod_name") or "") for x in lst[:5])
+        _add("K", "K ajax搜索wd 状态%s code=%s total=%s 本页%d条 首几名[%s]"
+             % (st, d.get("code"), d.get("total"), len(lst), names))
     except Exception:
-        _add(key, "%s 分类ajax旧接口 状态%s 非JSON 开头[%s]" % (
-            key, st, re.sub(r'\s+', ' ', txt[:80])))
+        _add("K", "K ajax搜索wd 状态%s 非JSON 开头[%s]" % (
+            st, re.sub(r'\s+', ' ', txt[:100])))
 
 
-def _catpage_job(key, path):
-    host = _HOME["host"] or HOSTS[0]
-    st, final, html = _fetch(host + path, UA)
-    _add(key, "%s 分类页 %s 状态%s 长度%d 规律[%s]" % (
-        key, path, st, len(html), _patterns(html)))
-
-
-def _parser_job(key, url):
-    st, final, txt = _fetch(url, UA, timeout=8, limit=3000)
-    _add(key, "%s 旧解析商 %s 状态%s 长度%d" % (key, url, st, len(txt)))
-
-
-def _search_job():
-    key = "I"
-    host = _HOME["host"] or HOSTS[0]
-    wd = urllib.parse.quote("斗罗大陆")
-    outs = []
-    for path in ("/cupfox-search/-------------.html?wd=" + wd,
-                 "/search/-------------.html?wd=" + wd,
-                 "/vod/search/wd/" + wd + ".html"):
-        try:
-            st, final, html = _fetch(host + path, UA, limit=200000)
-            outs.append("%s→%s/长度%d/规律[%s]" % (
-                path.split("?")[0], st, len(html), _patterns(html)))
-        except Exception as e:
-            outs.append("%s→失败(%s)" % (path.split("?")[0],
-                                        type(e).__name__))
-    _add(key, "%s 搜索三路 %s" % (key, " ; ".join(outs)))
-
-
-def _phase2():
-    host = _HOME["host"] or HOSTS[0]
-    html = _HOME["html"]
-    # C 首页链接样本
-    hrefs = re.findall(r'href="([^"]+)"', html)
-    sample = [h for h in hrefs if re.search(r'\d+\.html', h)][:12]
-    _add("C", "C 首页链接样本 主域%s [%s]" % (
-        host, " | ".join(sample) or "无"))
-    # 详情地址: 优先首页真实链接, 其次 ajax 首条 id 拼旧/新路径
-    detail_url = ""
-    for h in hrefs:
-        if re.search(r'/(detail|post)/\d+\.html', h) or "/vod/detail" in h:
-            detail_url = h
-            break
-    cands = []
-    if detail_url:
-        cands.append(detail_url if detail_url.startswith("http")
-                     else host + detail_url)
-    if _AJAX_ID["id"]:
-        cands += [host + "/detail/%s.html" % _AJAX_ID["id"],
-                  host + "/post/%s.html" % _AJAX_ID["id"]]
-    dhtml, durl = "", ""
-    for u in cands:
-        try:
-            st, final, txt = _fetch(u, UA)
-            if len(txt) > 2000:
-                dhtml, durl = txt, final
-                break
-        except Exception:
-            continue
-    if not dhtml:
-        _add("F", "F 详情页 候选全失败 [%s]" % " | ".join(cands[:3]))
-        return
-    title = re.search(r'<title>([^<]+)</title>', dhtml)
-    lines = re.findall(r'>([^<>]{1,16}线路)<', dhtml)
-    tabs = re.findall(r'([^\s<>"]{1,10}(?:2k|4k|蓝光|自营|至臻)[^\s<>"]{0,6})'
-                      r'\s*[\(（]\d+[\)）]', re.sub(r'<[^>]+>', ' ', dhtml))
-    eps = re.findall(r'href="([^"]*?(\d+)-(\d+)-(\d+)\.html)"[^>]*>([^<]*)</a>',
-                     dhtml)
-    groups = {}
-    for href, vid, sid, nid, name in eps:
-        groups.setdefault(sid, []).append((href, name))
-    gtxt = []
-    for sid in sorted(groups, key=lambda s: int(s) if s.isdigit() else 99):
-        g = groups[sid]
-        gtxt.append("sid%s共%d集 首集[%s %s]" % (
-            sid, len(g), g[0][1].strip(), g[0][0]))
-    other = [h for h in re.findall(r'href="([^"]+)"', dhtml)
-             if ("play" in h or "watch" in h) and h not in
-             [g[0][0] for g in groups.values()]][:5]
-    _add("F", "F 详情页 %s 长度%d 标题[%s] 线路名[%s] 标签[%s] 选集[%s] "
-              "其它播放链接[%s] 含player_aaaa=%s" % (
-                  durl, len(dhtml),
-                  (title.group(1)[:40] if title else ""),
-                  ",".join(sorted(set(lines))) or "无",
-                  ",".join(sorted(set(tabs))) or "无",
-                  " ; ".join(gtxt) or "无",
-                  " | ".join(other) or "无",
-                  "有" if "player_aaaa" in dhtml else "无"))
-    # G 播放页: 第一组第一集
-    first = ""
-    if groups:
-        sid0 = sorted(groups, key=lambda s: int(s) if s.isdigit() else 99)[0]
-        first = groups[sid0][0][0]
-    elif other:
-        first = other[0]
-    if not first:
-        _add("G", "G 播放页 无选集链接可测")
-        return
-    purl = first if first.startswith("http") else host + first
+def _l_job():
+    h = _host()
+    st, final, txt = _fetch(
+        h + "/index.php/ajax/data?mid=1&page=1&limit=24", UA)
     try:
-        st, final, phtml = _fetch(purl, UA)
-    except Exception as e:
-        _add("G", "G 播放页 %s 失败(%s)" % (purl, type(e).__name__))
-        return
-    info = []
-    m = re.search(r'player_aaaa\s*=\s*(\{.*?\})\s*</script>', phtml, re.S)
-    if m:
+        d = json.loads(txt)
+        lst = d.get("list") or []
+        names = ",".join(str(x.get("vod_name") or "") for x in lst[:5])
+        _add("L", "L ajax无tid最新 状态%s code=%s total=%s 本页%d条 首几名[%s]"
+             % (st, d.get("code"), d.get("total"), len(lst), names))
+    except Exception:
+        _add("L", "L ajax无tid 状态%s 非JSON 开头[%s]" % (
+            st, re.sub(r'\s+', ' ', txt[:100])))
+
+
+def _o_job():
+    st, final, txt = _fetch(
+        "https://cadkssb.com/index.php/ajax/data?mid=1&tid=1&page=1&limit=10",
+        UA, timeout=8)
+    try:
+        d = json.loads(txt)
+        _add("O", "O 备用域cadkssb ajax 状态%s code=%s total=%s 本页%d条"
+             % (st, d.get("code"), d.get("total"),
+                len(d.get("list") or [])))
+    except Exception:
+        _add("O", "O 备用域cadkssb ajax 状态%s 非JSON" % st)
+
+
+def _patterns(html):
+    pats = {}
+    for name, pat in (("detail", r"/detail/\d+"), ("play", r"/play/[\d-]+"),
+                      ("voddetail", r"/vod/detail"),
+                      ("vodplay", r"/vod/play")):
+        n = len(re.findall(pat, html or ""))
+        if n:
+            pats[name] = n
+    return ",".join("%s×%d" % (k, v) for k, v in pats.items()) or "无"
+
+
+def _shell_job(key, path):
+    h = _host()
+    st, final, html = _fetch(h + path, UA, limit=200000)
+    eps = re.findall(r'href="([^"]*?(\d+)-(\d+)-(\d+)\.html)"', html)
+    srcs = re.findall(r'<script[^>]+src="([^"]+)"', html)
+    ifr = re.findall(r'<iframe[^>]+src="([^"]+)"', html)
+    doms = sorted(set(re.findall(
+        r'https?://([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})', html)))
+    _add(key, "%s %s 状态%s 长度%d 规律[%s] 选集数%d 脚本[%s] iframe[%s] "
+              "外域[%s]" % (
+                  key, path, st, len(html), _patterns(html), len(eps),
+                  " | ".join(srcs[:8]) or "无",
+                  " | ".join(ifr[:3]) or "无",
+                  ",".join(d for d in doms if "zzztool" not in d
+                           and "cadkssb" not in d)[:150] or "无"))
+    return html
+
+
+def _n_job(detail_html):
+    h = _host()
+    srcs = re.findall(r'<script[^>]+src="([^"]+)"', detail_html or "")
+    _add("N0", "N0 详情壳原文前1000字[%s]" % re.sub(
+        r'\s+', ' ', (detail_html or "")[:1000]))
+    cand = [s for s in srcs if not re.search(
+        r'jquery|vue|axios|swiper|lazyload|clipboard', s, re.I)]
+    if not cand:
+        cand = srcs[-2:]
+    got = []
+    for s in cand[:2]:
+        url = s if s.startswith("http") else h + (s if s.startswith("/")
+                                                  else "/" + s)
         try:
-            d = json.loads(m.group(1))
-            u = str(d.get("url") or "")
-            info.append("player_aaaa from=%s encrypt=%s url长度%d "
-                        "url开头[%s] link[%s]" % (
-                            d.get("from"), d.get("encrypt"), len(u),
-                            u[:70], str(d.get("link") or "")[:50]))
-        except Exception:
-            info.append("player_aaaa有但JSON解析失败 原文[%s]" % m.group(1)[:120])
-    else:
-        info.append("无player_aaaa")
-        for pat, nm in ((r'"url"\s*:\s*"([^"]+)"', "json-url"),
-                        (r'var\s+\w*url\w*\s*=\s*"([^"]+)"', "var-url"),
-                        (r'<iframe[^>]+src="([^"]+)"', "iframe"),
-                        (r'<video[^>]+src="([^"]+)"', "video")):
-            got = re.findall(pat, phtml)
-            if got:
-                info.append("%s[%s]" % (nm, " | ".join(got[:3])[:150]))
-    m3 = re.findall(r'https?://[^\s"\'<>]+\.(?:m3u8|mp4)[^\s"\'<>]*', phtml)
-    info.append("直链样本[%s]" % (" | ".join(m3[:3])[:180] or "无"))
-    _add("G", "G 播放页 %s 状态%s 长度%d %s" % (
-        purl, st, len(phtml), " ; ".join(info)))
+            st, final, js = _fetch(url, UA, timeout=15, limit=1000000)
+        except Exception as e:
+            got.append("%s抓失败(%s)" % (s[:40], type(e).__name__))
+            continue
+        apis = sorted(set(re.findall(
+            r'["\'](/[^"\']{0,70}?(?:api|ajax|provide)[^"\']{0,40}?)["\']',
+            js)))[:12]
+        plays = sorted(set(re.findall(
+            r'["\'](/[^"\']{0,50}?(?:play|detail|vod)[^"\']{0,30}?)["\']',
+            js)))[:8]
+        doms = sorted(set(re.findall(
+            r'https?://([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})', js)))
+        got.append("%s 长度%d api路径[%s] 播放路径[%s] 外域[%s]" % (
+            s[:50], len(js), " | ".join(apis) or "无",
+            " | ".join(plays) or "无",
+            ",".join(d for d in doms if "zzztool" not in d
+                     and "cadkssb" not in d)[:150] or "无"))
+    _add("N", "N JS包 %s" % (" ;; ".join(got) or "无可抓脚本"))
 
 
 def _run():
-    jobs = [("A", _vip_job)]
-    for i, h in enumerate(HOSTS):
-        jobs.append(("B%d" % (i + 1),
-                     (lambda idx, host: lambda: _home_job(
-                         idx, host, UA, "手机UA"))(i + 1, h)))
-    jobs.append(("B99", lambda: _home_job(99, HOSTS[0], UA_PC, "电脑UA")))
-    jobs += [
-        ("H1", lambda: _parser_job(
-            "H1", "https://fgsrg.hzqingshan.com/player/")),
-        ("H2", lambda: _parser_job(
-            "H2", "https://zzrs.mfdyvip.com/player/")),
-    ]
-    ths = [threading.Thread(target=_try, args=(k, f), daemon=True)
-           for k, f in jobs]
-    for t in ths:
-        t.start()
-    for t in ths:
-        t.join(16)
-    _try("D", _ajax_job)
-    _try("E1", lambda: _catpage_job("E1", "/type/1.html"))
-    _try("E2", lambda: _catpage_job("E2", "/sort/1.html"))
-    _try("I", _search_job)
-    _try("F", _phase2)
+    _try("B", _pick_host)
+    _j_jobs()
+    _try("K", _k_job)
+    _try("L", _l_job)
+    _try("O", _o_job)
+    vid = _ST["vid"]
+    _try("M1", lambda: _shell_job("M1", "/index.php/vod/detail/id/%s.html"
+                                  % vid))
+    _try("M2", lambda: _shell_job("M2", "/index.php/vod/play/id/%s/sid/1/"
+                                  "nid/1.html" % vid))
+    detail_html = ""
+    try:
+        detail_html = _shell_job("M3", "/detail/%s.html" % vid) or ""
+    except Exception as e:
+        _add("M3", "M3 失败(%s)" % type(e).__name__)
+    _try("N", lambda: _n_job(detail_html))
     with _LOCK:
         _LINES.sort(key=lambda x: x[0])
     _DONE.set()

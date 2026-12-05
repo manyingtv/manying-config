@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
-"""枫叶探针三版: 二版定性 详情/播放HTML页被一堵JS验证墙挡住(2156字
-「加载中」转圈页, pfcs/pfcp 动画), ajax数据口没被挡。
-三版专攻这堵墙与ajax字段全集:
-P1 带上响应Set-Cookie重访详情页/播放页, 看能不能过墙出选集;
-P2 空壳页内嵌脚本原文; P3 墙脚本里 cookie/sha/md5/跳转 关键行;
-P4 ajax/data 单条字段全清单 + 线路字段在不在、有多长。
+"""枫叶探针四版: 三版已抠出验证墙的过法——壳页脚本里明文写着
+var t="令牌"; document.cookie="pddf_t="+t。四版照此过墙, 拿真页面:
+Q1 过墙后的详情页(线路名/标签/选集分组/其它播放链接);
+Q2 第一集播放页的 player_aaaa 与直链样本;
+Q3 过墙后的搜索页两路(链接样本与片名命中);
+Q4 令牌连取两次比对(看令牌转不转, 决定缓存时长)。
 结果以卡片显示, 点开看简介完整行。"""
-import http.cookiejar
 import json
 import re
 import ssl
@@ -29,7 +28,7 @@ _CTX.verify_mode = ssl.CERT_NONE
 _LINES = []
 _DONE = threading.Event()
 _LOCK = threading.Lock()
-_ST = {"host": "", "vid": "98936"}
+_ST = {"host": "", "vid": "98936", "cookie": ""}
 
 
 def _add(key, text):
@@ -37,22 +36,29 @@ def _add(key, text):
         _LINES.append((key, text))
 
 
-def _opener(with_cookies=False):
-    handlers = [urllib.request.HTTPSHandler(context=_CTX)]
-    if with_cookies:
-        handlers.append(urllib.request.HTTPCookieProcessor(
-            http.cookiejar.CookieJar()))
-    return urllib.request.build_opener(*handlers)
-
-
-def _fetch(url, ua=UA, timeout=10, limit=400000, opener=None):
-    req = urllib.request.Request(url, headers={
-        "User-Agent": ua, "Referer": url.split("/")[0] + "//" +
-        url.split("/")[2] + "/" if "//" in url else ""})
-    op = opener or _opener()
-    with op.open(req, timeout=timeout) as r:
+def _fetch(url, ua=UA, timeout=10, limit=400000, cookie=""):
+    headers = {"User-Agent": ua,
+               "Referer": url.split("/")[0] + "//" + url.split("/")[2] + "/"
+               if "//" in url else ""}
+    if cookie:
+        headers["Cookie"] = cookie
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
         data = r.read(limit)
-        return r.status, r.geturl(), data.decode("utf-8", "ignore"), r.headers
+        return r.status, r.geturl(), data.decode("utf-8", "ignore")
+
+
+def _get(url, timeout=10, limit=400000):
+    """过墙取页: 先无cookie取, 若是验证壳就抠令牌带cookie重取。"""
+    st, final, html = _fetch(url, timeout=timeout, limit=limit,
+                             cookie=_ST["cookie"])
+    if "pddf_t" in html and len(html) < 5000:
+        m = re.search(r'var\s+t\s*=\s*"([0-9a-fA-F]{16,})"', html)
+        if m:
+            _ST["cookie"] = "pddf_t=" + m.group(1)
+            st, final, html = _fetch(url, timeout=timeout, limit=limit,
+                                     cookie=_ST["cookie"])
+    return st, final, html
 
 
 def _try(key, fn):
@@ -69,93 +75,138 @@ def _host():
 def _pick_host():
     for h in HOSTS:
         try:
-            st, final, txt, hdrs = _fetch(
+            st, final, txt = _fetch(
                 h + "/index.php/ajax/data?mid=1&tid=1&page=1&limit=10",
                 UA, timeout=8)
             d = json.loads(txt)
             if d.get("list"):
                 _ST["host"] = h
                 _ST["vid"] = str(d["list"][0].get("vod_id") or "98936")
-                _add("B", "B 主域选定 %s (ajax total=%s 首条id=%s)"
-                     % (h, d.get("total"), _ST["vid"]))
+                _add("B", "B 主域选定 %s 首条id=%s" % (h, _ST["vid"]))
                 return
         except Exception as e:
             _add("B", "B %s ajax失败(%s)" % (h, type(e).__name__))
     _add("B", "B 两域ajax都不通, 后续按 zzztool 硬测")
 
 
-def _wall_job():
+def _detail_job():
     h, vid = _host(), _ST["vid"]
-    op = _opener(with_cookies=True)
     durl = h + "/detail/%s.html" % vid
-    st, final, html, hdrs = _fetch(durl, UA, opener=op)
-    sc = hdrs.get_all("Set-Cookie") or []
-    names = ",".join(c.split("=")[0].strip() for c in sc) or "无"
-    scripts = re.findall(r'<script(?![^>]+src)[^>]*>(.*?)</script>',
-                         html, re.S)
-    body = "\n".join(s.strip() for s in scripts if s.strip())
-    _add("P2", "P2 详情壳 长度%d Set-Cookie[%s] 内嵌脚本[%s]" % (
-        len(html), names, re.sub(r'\s+', ' ', body)[:1400] or "无"))
-    keys = []
-    for kw in ("cookie", "sha1", "sha256", "md5", "location", "reload",
-               "token", "nonce", "pow", "challenge"):
-        for m in re.finditer(re.escape(kw), body, re.I):
-            seg = body[max(0, m.start() - 60):m.start() + 120]
-            keys.append("%s…[%s]" % (kw, re.sub(r'\s+', ' ', seg)))
-            break
-    _add("P3", "P3 墙关键行 %s" % (" ;; ".join(keys)[:1400] or "无"))
-    # 带上 cookie 重访详情页
-    st2, final2, html2, hdrs2 = _fetch(durl, UA, opener=op)
-    eps = re.findall(r'href="([^"]*?(\d+)-(\d+)-(\d+)\.html)"', html2)
-    lines = re.findall(r'>([^<>]{1,16}线路)<', html2)
-    _add("P1", "P1 详情带Cookie重访 状态%s 长度%d 选集数%d 线路名[%s] "
-               "含player_aaaa=%s 标题[%s]" % (
-                   st2, len(html2), len(eps),
+    st, final, dhtml = _get(durl, limit=600000)
+    title = re.search(r'<title>([^<]+)</title>', dhtml)
+    lines = re.findall(r'>([^<>]{1,16}线路)<', dhtml)
+    tabs = re.findall(r'([^\s<>"]{1,10}(?:2k|4k|蓝光|自营|至臻)[^\s<>"]{0,6})'
+                      r'\s*[\(（]\d+[\)）]', re.sub(r'<[^>]+>', ' ', dhtml))
+    eps = re.findall(r'href="([^"]*?(\d+)-(\d+)-(\d+)\.html)"[^>]*>([^<]*)</a>',
+                     dhtml)
+    groups = {}
+    for href, v2, sid, nid, name in eps:
+        groups.setdefault(sid, []).append((href, name))
+    gtxt = []
+    for sid in sorted(groups, key=lambda s: int(s) if s.isdigit() else 99):
+        g = groups[sid]
+        gtxt.append("sid%s共%d集 首集[%s %s]" % (
+            sid, len(g), g[0][1].strip(), g[0][0]))
+    other = [x for x in re.findall(r'href="([^"]+)"', dhtml)
+             if ("play" in x or "watch" in x) and x not in
+             [g[0][0] for g in groups.values()]][:5]
+    _add("Q1", "Q1 详情过墙 %s 状态%s 长度%d 标题[%s] 线路名[%s] 标签[%s] "
+               "选集[%s] 其它播放链接[%s] 含player_aaaa=%s" % (
+                   durl, st, len(dhtml),
+                   (title.group(1)[:40] if title else ""),
                    ",".join(sorted(set(lines))) or "无",
-                   "有" if "player_aaaa" in html2 else "无",
-                   (re.search(r'<title>([^<]+)</title>', html2).group(1)[:30]
-                    if re.search(r'<title>([^<]+)</title>', html2) else "")))
-    # 同一 cookie 再访播放页(老式路径)
-    purl = h + "/index.php/vod/play/id/%s/sid/1/nid/1.html" % vid
-    try:
-        st3, final3, html3, hdrs3 = _fetch(purl, UA, opener=op)
-        m = re.search(r'player_aaaa\s*=\s*(\{.*?\})\s*</script>',
-                      html3, re.S)
-        _add("P1b", "P1b 播放老路径带Cookie 状态%s 长度%d 跳转%s "
-                    "player_aaaa=%s" % (
-                        st3, len(html3),
-                        final3 if final3 != purl else "无",
-                        ("有 " + m.group(1)[:150]) if m else "无"))
-    except Exception as e:
-        _add("P1b", "P1b 播放老路径 失败(%s)" % type(e).__name__)
+                   ",".join(sorted(set(tabs))) or "无",
+                   " ; ".join(gtxt) or "无",
+                   " | ".join(other) or "无",
+                   "有" if "player_aaaa" in dhtml else "无"))
+    _ST["groups"] = groups
+    _ST["other"] = other
 
 
-def _fields_job():
+def _play_job():
     h = _host()
-    st, final, txt, hdrs = _fetch(
-        h + "/index.php/ajax/data?mid=1&tid=1&page=1&limit=10", UA)
-    d = json.loads(txt)
-    lst = d.get("list") or []
-    if not lst:
-        _add("P4", "P4 ajax无list")
+    groups = _ST.get("groups") or {}
+    first = ""
+    if groups:
+        sid0 = sorted(groups, key=lambda s: int(s) if s.isdigit() else 99)[0]
+        first = groups[sid0][0][0]
+    elif _ST.get("other"):
+        first = _ST["other"][0]
+    if not first:
+        _add("Q2", "Q2 播放页 无选集链接可测")
         return
-    v = lst[0]
-    keys = ",".join(sorted(v.keys()))
-    pf = v.get("vod_play_from")
-    pu = v.get("vod_play_url")
-    _add("P4", "P4 首条 id=%s 名=%s 字段全清单[%s] 线路字段=%s 播放字段=%s "
-               "线路值[%s] 播放值前200[%s] detail_link[%s]" % (
-                   v.get("vod_id"), v.get("vod_name"), keys,
-                   "有" if "vod_play_from" in v else "无",
-                   "有" if "vod_play_url" in v else "无",
-                   str(pf or "")[:60], str(pu or "")[:200],
-                   str(v.get("detail_link") or "")[:80]))
+    purl = first if first.startswith("http") else h + first
+    st, final, phtml = _get(purl, limit=600000)
+    info = []
+    m = re.search(r'player_aaaa\s*=\s*(\{.*?\})\s*</script>', phtml, re.S)
+    if m:
+        try:
+            d = json.loads(m.group(1))
+            u = str(d.get("url") or "")
+            info.append("player_aaaa from=%s encrypt=%s url长度%d "
+                        "url开头[%s] link[%s] next[%s]" % (
+                            d.get("from"), d.get("encrypt"), len(u),
+                            u[:70], str(d.get("link") or "")[:50],
+                            str(d.get("next") or "")[:40]))
+        except Exception:
+            info.append("player_aaaa有但JSON解析失败 原文[%s]"
+                        % m.group(1)[:150])
+    else:
+        info.append("无player_aaaa")
+        for pat, nm in ((r'"url"\s*:\s*"([^"]+)"', "json-url"),
+                        (r'var\s+\w*url\w*\s*=\s*"([^"]+)"', "var-url"),
+                        (r'<iframe[^>]+src="([^"]+)"', "iframe"),
+                        (r'<video[^>]+src="([^"]+)"', "video")):
+            got = re.findall(pat, phtml)
+            if got:
+                info.append("%s[%s]" % (nm, " | ".join(got[:3])[:150]))
+    m3 = re.findall(r'https?://[^\s"\'<>]+\.(?:m3u8|mp4)[^\s"\'<>]*', phtml)
+    info.append("直链样本[%s]" % (" | ".join(m3[:3])[:180] or "无"))
+    _add("Q2", "Q2 播放页 %s 状态%s 长度%d %s" % (
+        purl, st, len(phtml), " ; ".join(info)))
+
+
+def _search_job():
+    h = _host()
+    wd = urllib.parse.quote("斗罗大陆")
+    outs = []
+    for path in ("/search/-------------.html?wd=" + wd,
+                 "/index.php/vod/search/wd/" + wd + ".html"):
+        try:
+            st, final, html = _get(h + path, limit=300000)
+            hits = re.findall(r'href="([^"]*/(?:detail|post)/\d+\.html)"',
+                              html)
+            outs.append("%s→状态%s/长度%d/详情链接%d个/样本[%s]/含片名=%s" % (
+                path.split("?")[0], st, len(html), len(hits),
+                " | ".join(hits[:4]) or "无",
+                "有" if "斗罗大陆" in html else "无"))
+        except Exception as e:
+            outs.append("%s→失败(%s)" % (path.split("?")[0],
+                                        type(e).__name__))
+    _add("Q3", "Q3 搜索过墙 %s" % " ; ".join(outs))
+
+
+def _token_job():
+    h, vid = _host(), _ST["vid"]
+    ts = []
+    for i in range(2):
+        try:
+            st, final, html = _fetch(h + "/detail/%s.html" % vid, UA,
+                                     timeout=8)
+            m = re.search(r'var\s+t\s*=\s*"([0-9a-fA-F]{16,})"', html)
+            ts.append(m.group(1)[:16] if m else "无令牌")
+        except Exception as e:
+            ts.append("失败(%s)" % type(e).__name__)
+    _add("Q4", "Q4 令牌两次[%s] 同一个=%s" % (
+        " | ".join(ts), "是" if len(set(ts)) == 1 else "否"))
 
 
 def _run():
     _try("B", _pick_host)
-    _try("P1", _wall_job)
-    _try("P4", _fields_job)
+    _try("Q1", _detail_job)
+    _try("Q2", _play_job)
+    _try("Q3", _search_job)
+    _try("Q4", _token_job)
     with _LOCK:
         _LINES.sort(key=lambda x: x[0])
     _DONE.set()

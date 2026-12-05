@@ -23,13 +23,13 @@
       "changeable": 1
     },
     {
-      "key": "JianCeDemo",
-      "name": "检测对比",
+      "key": "MiguJianCe",
+      "name": "咪咕检测",
       "type": 3,
-      "api": "./检测对比.py",
+      "api": "./咪咕检测.py",
       "searchable": 0,
       "quickSearch": 0,
-      "changeable": 1
+      "changeable": 0
     },
     {
       "name": "🔆┃橘汁┃快速",

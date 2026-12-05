@@ -1,11 +1,8 @@
 # -*- coding: utf-8 -*-
-"""枫叶探针七版(定向收官): 六版没逮到带蓝光/至臻的片子(只扫了14部),
-且 player_aaaa 原文被600字截断没露出 url/from。
-七版: 扩大扫描(电影4页+剧集2页, 正文含至臻/蓝光即命中),
-命中后: T1 关键词前后原文片段(看线路名真实写法),
-T2起 每组首集播放页只报解析后的 from/encrypt/url开头/页内sid,
-并附播放页里 jx/parse/api 字样上下文(看有没有站方解析口)。
-结果以卡片显示, 点开看简介完整行。"""
+"""枫叶探针八版(按名定向): 目标《多喜一家人》(用户图证带蓝光2k线)。
+七版扫描上限被电影占满没轮到剧集。八版: 先在剧集/电影列表按片名找到它,
+再扒详情: U1 线路名原文片段, U-play起 每组首集播放页解析字段
+(from/encrypt/url开头/解析痕迹)。结果以卡片显示, 点开看简介完整行。"""
 import json
 import re
 import ssl
@@ -22,6 +19,7 @@ UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
       "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 "
       "Mobile/15E148 Safari/604.1")
 HOSTS = ["https://zzztool.com", "https://cadkssb.com"]
+TARGET = "多喜一家人"
 _CTX = ssl.create_default_context()
 _CTX.check_hostname = False
 _CTX.verify_mode = ssl.CERT_NONE
@@ -96,11 +94,21 @@ def _groups(html):
     return [(sid, groups[sid]) for sid in order]
 
 
-def _text(html):
-    t = re.sub(r'<script.*?</script>', ' ', html or '', flags=re.S)
-    t = re.sub(r'<style.*?</style>', ' ', t, flags=re.S)
-    t = re.sub(r'<[^>]+>', ' ', t)
-    return re.sub(r'\s+', ' ', t)
+def _names(html):
+    names = []
+    pats = (r'<a[^>]*href="javascript:;"[^>]*>([^<]{1,16})</a>',
+            r'<a[^>]*role="tab"[^>]*>([^<]{1,16})</a>',
+            r'<[^>]*class="[^"]*(?:tab|line)[^"]*"[^>]*>([^<]{1,16})</')
+    for pat in pats:
+        for m in re.finditer(pat, html, re.I):
+            t = re.sub(r'\s+', '', m.group(1))
+            t = re.sub(r'\(\d+\)$', '', t)
+            if t and t not in names and not re.search(
+                    r'排序|顺序|倒序|正序|换源|收藏|首页|搜索', t):
+                names.append(t)
+        if names:
+            break
+    return names
 
 
 def _play_parse(key, h, sid, href):
@@ -135,58 +143,47 @@ def _play_parse(key, h, sid, href):
 def _run():
     h = _host()
     _add("B", "B 主域 %s" % h)
-    cands = []
-    for tid, pages in ((1, (1, 2, 3, 4)), (2, (1, 2))):
-        for p in pages:
+    found = None
+    for tid in (2, 1):
+        for p in range(1, 7):
+            if found:
+                break
             try:
                 d = json.loads(_fetch(
                     h + "/index.php/ajax/data?mid=1&tid=%d&page=%d&limit=10"
                     % (tid, p), timeout=8)[2])
-                cands += d.get("list") or []
             except Exception:
                 break
-    hit = None
-    tried = 0
-    for v in cands:
-        if tried >= 30 or hit:
+            for v in d.get("list") or []:
+                if TARGET in str(v.get("vod_name") or ""):
+                    found = v
+                    break
+        if found:
             break
-        vid = str(v.get("vod_id") or "")
-        if not vid:
-            continue
-        tried += 1
-        try:
-            st, final, dhtml = _get(h + "/detail/%s.html" % vid)
-        except Exception:
-            continue
-        txt = _text(dhtml)
-        if "至臻" in txt or "蓝光" in txt:
-            hit = (v.get("vod_name"), vid, dhtml, txt)
-    if not hit:
-        _add("T0", "T0 扫了%d部都没带至臻/蓝光字样" % tried)
+    if not found:
+        _add("U0", "U0 剧集/电影各6页没找到《%s》" % TARGET)
         _DONE.set()
         return
-    name, vid, dhtml, txt = hit
+    vid = str(found.get("vod_id"))
+    st, final, dhtml = _get(h + "/detail/%s.html" % vid)
     groups = _groups(dhtml)
-    _add("T0", "T0 命中《%s》id=%s 扫了%d部 选集%d组" % (
-        name, vid, tried, len(groups)))
+    names = _names(dhtml)
+    _add("U0", "U0 找到《%s》id=%s 线路名抽到[%s] 共%d组 sid序[%s]" % (
+        found.get("vod_name"), vid, "/".join(names), len(groups),
+        ",".join(s for s, _ in groups)))
     segs = []
-    for kw in ("至臻", "蓝光"):
+    for kw in ("蓝光", "至臻"):
         for mm in re.finditer(kw, dhtml):
             segs.append("%s…[%s]" % (kw, re.sub(
-                r'\s+', ' ', dhtml[max(0, mm.start() - 200):
-                                   mm.start() + 200])))
+                r'\s+', ' ', dhtml[max(0, mm.start() - 160):
+                                   mm.start() + 160])))
             break
-    ctxs = []
-    for kw in ("至臻", "蓝光"):
-        for mm in re.finditer(kw, txt):
-            ctxs.append(txt[max(0, mm.start() - 40):mm.start() + 60])
-            break
-    _add("T1", "T1 原文片段 %s || 纯文本上下文[%s]" % (
-        " ;; ".join(segs)[:1300] or "无", " | ".join(ctxs) or "无"))
+    _add("U1", "U1 线路名原文 %s" % (" ;; ".join(segs)[:1300] or "无"))
     for i, (sid, eps) in enumerate(groups):
-        _try("T%d" % (2 + i),
-             (lambda sid, href: lambda: _play_parse(
-                 "T-play", h, sid, href))(sid, eps[0][0]))
+        nm = names[i] if i < len(names) else "?"
+        _try("U%d" % (2 + i),
+             (lambda sid, href, nm: lambda: _play_parse(
+                 "U-play[%s]" % nm, h, sid, href))(sid, eps[0][0], nm))
     with _LOCK:
         _LINES.sort(key=lambda x: x[0])
     _DONE.set()

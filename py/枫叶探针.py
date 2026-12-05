@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""枫叶探针八版(按名定向): 目标《多喜一家人》(用户图证带蓝光2k线)。
-七版扫描上限被电影占满没轮到剧集。八版: 先在剧集/电影列表按片名找到它,
-再扒详情: U1 线路名原文片段, U-play起 每组首集播放页解析字段
-(from/encrypt/url开头/解析痕迹)。结果以卡片显示, 点开看简介完整行。"""
+"""枫叶探针九版(收官定向): 《多喜一家人》蓝光线 from=co, url 是
+co_ 开头的短令牌(21字), 不是直链——网站播放器必然有换链动作。
+九版只扒两页: sid1 播放页(验自营t真身+播放页标签栏高亮的是哪条线),
+sid2 播放页(全部脚本地址+页面里所有 http 链接+播放器关键词上下文),
+找站方换链的接口或脚本。结果以卡片显示, 点开看简介完整行。"""
 import json
 import re
 import ssl
@@ -34,7 +35,7 @@ def _add(key, text):
         _LINES.append((key, text))
 
 
-def _fetch(url, ua=UA, timeout=10, limit=600000, cookie=""):
+def _fetch(url, ua=UA, timeout=10, limit=900000, cookie=""):
     headers = {"User-Agent": ua,
                "Referer": url.split("/")[0] + "//" + url.split("/")[2] + "/"
                if "//" in url else ""}
@@ -46,7 +47,7 @@ def _fetch(url, ua=UA, timeout=10, limit=600000, cookie=""):
         return r.status, r.geturl(), data.decode("utf-8", "ignore")
 
 
-def _get(url, timeout=10, limit=600000):
+def _get(url, timeout=10, limit=900000):
     st, final, html = _fetch(url, timeout=timeout, limit=limit,
                              cookie=_ST["cookie"])
     if "pddf_t" in html and len(html) < 6000:
@@ -91,62 +92,29 @@ def _groups(html):
             groups[sid] = []
             order.append(sid)
         groups[sid].append((href, name))
-    return [(sid, groups[sid]) for sid in order]
+    return dict(groups)
 
 
-def _names(html):
-    names = []
-    pats = (r'<a[^>]*href="javascript:;"[^>]*>([^<]{1,16})</a>',
-            r'<a[^>]*role="tab"[^>]*>([^<]{1,16})</a>',
-            r'<[^>]*class="[^"]*(?:tab|line)[^"]*"[^>]*>([^<]{1,16})</')
-    for pat in pats:
-        for m in re.finditer(pat, html, re.I):
-            t = re.sub(r'\s+', '', m.group(1))
-            t = re.sub(r'\(\d+\)$', '', t)
-            if t and t not in names and not re.search(
-                    r'排序|顺序|倒序|正序|换源|收藏|首页|搜索', t):
-                names.append(t)
-        if names:
-            break
-    return names
-
-
-def _play_parse(key, h, sid, href):
-    purl = href if href.startswith("http") else h + href
-    st, final, phtml = _get(purl)
+def _parse_fields(phtml):
     m = re.search(r'player_aaaa\s*=\s*(\{.*?\})\s*</script>', phtml, re.S)
     if not m:
-        _add(key, "%s sid%s 无player_aaaa 长度%d" % (key, sid, len(phtml)))
-        return
+        return "无player_aaaa 长度%d" % len(phtml)
     try:
         d = json.loads(m.group(1))
     except Exception:
-        _add(key, "%s sid%s player_aaaa解析失败 原文[%s]" % (
-            key, sid, m.group(1)[:200]))
-        return
+        return "解析失败 原文[%s]" % m.group(1)[:200]
     u = str(d.get("url") or "")
-    ctx = ""
-    for kw in ("jx", "parse", "/api", "jiexi"):
-        mm = re.search(re.escape(kw), phtml, re.I)
-        if mm:
-            ctx = "%s…[%s]" % (kw, re.sub(
-                r'\s+', ' ', phtml[max(0, mm.start() - 60):
-                                   mm.start() + 110]))
-            break
-    _add(key, "%s sid%s from=%s encrypt=%s 页内sid=%s url长度%d url开头[%s] "
-              "url_next开头[%s] 解析痕迹[%s]" % (
-                  key, sid, d.get("from"), d.get("encrypt"), d.get("sid"),
-                  len(u), u[:110], str(d.get("url_next") or "")[:60],
-                  ctx or "无"))
+    return "from=%s encrypt=%s 页内sid=%s url长度%d url开头[%s]" % (
+        d.get("from"), d.get("encrypt"), d.get("sid"), len(u), u[:110])
 
 
 def _run():
     h = _host()
     _add("B", "B 主域 %s" % h)
-    found = None
+    vid = ""
     for tid in (2, 1):
         for p in range(1, 7):
-            if found:
+            if vid:
                 break
             try:
                 d = json.loads(_fetch(
@@ -156,34 +124,60 @@ def _run():
                 break
             for v in d.get("list") or []:
                 if TARGET in str(v.get("vod_name") or ""):
-                    found = v
+                    vid = str(v.get("vod_id"))
                     break
-        if found:
+        if vid:
             break
-    if not found:
-        _add("U0", "U0 剧集/电影各6页没找到《%s》" % TARGET)
-        _DONE.set()
-        return
-    vid = str(found.get("vod_id"))
+    if not vid:
+        vid = "80226"
     st, final, dhtml = _get(h + "/detail/%s.html" % vid)
     groups = _groups(dhtml)
-    names = _names(dhtml)
-    _add("U0", "U0 找到《%s》id=%s 线路名抽到[%s] 共%d组 sid序[%s]" % (
-        found.get("vod_name"), vid, "/".join(names), len(groups),
-        ",".join(s for s, _ in groups)))
-    segs = []
-    for kw in ("蓝光", "至臻"):
-        for mm in re.finditer(kw, dhtml):
-            segs.append("%s…[%s]" % (kw, re.sub(
-                r'\s+', ' ', dhtml[max(0, mm.start() - 160):
-                                   mm.start() + 160])))
-            break
-    _add("U1", "U1 线路名原文 %s" % (" ;; ".join(segs)[:1300] or "无"))
-    for i, (sid, eps) in enumerate(groups):
-        nm = names[i] if i < len(names) else "?"
-        _try("U%d" % (2 + i),
-             (lambda sid, href, nm: lambda: _play_parse(
-                 "U-play[%s]" % nm, h, sid, href))(sid, eps[0][0], nm))
+    _add("W0", "W0 《%s》id=%s 组sid[%s]" % (
+        TARGET, vid, ",".join(groups.keys())))
+    pages = {}
+    for sid in ("1", "2"):
+        if sid in groups:
+            href = groups[sid][0][0]
+            purl = href if href.startswith("http") else h + href
+            pages[sid] = _get(purl)[2]
+
+    def w1():
+        phtml = pages.get("1", "")
+        i = phtml.find("mx-anthology-tabs-track")
+        seg = re.sub(r'\s+', ' ', phtml[max(0, i - 100):i + 1200]) \
+            if i >= 0 else "播放页无标签栏"
+        _add("W1", "W1 sid1播放页字段[%s] 标签栏[%s]" % (
+            _parse_fields(phtml), seg[:1250]))
+
+    def w3():
+        phtml = pages.get("2", "")
+        srcs = re.findall(r'<script[^>]*src="([^"]+)"', phtml)
+        urls = []
+        for u in re.findall(r'https?://[^\s"\'<>]+', phtml):
+            if u not in urls:
+                urls.append(u)
+        _add("W3", "W3 sid2播放页字段[%s] 脚本[%s] 链接[%s]" % (
+            _parse_fields(phtml), " | ".join(srcs)[:500],
+            " | ".join(urls[:18])[:800]))
+
+    def w4():
+        phtml = pages.get("2", "")
+        out = []
+        for kw in ("MacPlayer", "config", "iframe", "jiexi", "parse",
+                   "player_"):
+            mm = re.search(re.escape(kw), phtml, re.I)
+            if mm:
+                out.append("%s…[%s]" % (kw, re.sub(
+                    r'\s+', ' ', phtml[max(0, mm.start() - 80):
+                                       mm.start() + 150])))
+        _add("W4", "W4 关键词上下文 %s" % (
+            " ;; ".join(out)[:1300] or "全无"))
+
+    if "1" in pages:
+        _try("W1", w1)
+    if "2" in pages:
+        _try("W3", w3)
+        _try("W4", w4)
     with _LOCK:
         _LINES.sort(key=lambda x: x[0])
     _DONE.set()

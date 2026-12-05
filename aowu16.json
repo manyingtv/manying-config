@@ -86,15 +86,6 @@
       "changeable": 0
     },
     {
-      "key": "YS",
-      "name": "YS影视",
-      "type": 3,
-      "api": "./py/YS影视.py",
-      "searchable": 1,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
       "key": "Zhuijutu",
       "name": "追剧兔",
       "type": 3,

@@ -158,16 +158,6 @@
       "changeable": 0
     },
     {
-      "name": "🔆┃橘汁┃快速",
-      "key": "Juzhi",
-      "type": 3,
-      "api": "csp_JuzhiAmns",
-      "searchable": 1,
-      "quickSearch": 1,
-      "changeable": 1,
-      "ext": "Juzhi"
-    },
-    {
       "name": "🔆┃热播┃快速",
       "key": "Rbys",
       "type": 3,
@@ -205,16 +195,6 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
-    },
-    {
-      "name": "🚀┃瓜子┃秒播",
-      "key": "Guazi",
-      "type": 3,
-      "api": "csp_GuaziAmns",
-      "searchable": 1,
-      "quickSearch": 1,
-      "changeable": 1,
-      "ext": "Guazi"
     },
     {
       "name": "🚀┃金牌┃秒播",

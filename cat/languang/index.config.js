@@ -54,6 +54,10 @@ var index_config_default = {
     channelUsername: ""
   },
   tgchannel: {},
+  livetovod: {
+    // 直播站的预置节目单地址; 配置页「通用设置 → 直播设置」里保存的值优先于它
+    url: "https://manyingtv.github.io/zijia-iptv/result.txt"
+  },
   sites: {
     list: []
   },

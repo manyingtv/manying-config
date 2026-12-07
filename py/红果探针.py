@@ -2190,7 +2190,17 @@ def _ensure_server():
 import time as _time
 
 _PROBE = {'lines': ['⏳ 探针运行中'], 'done': False}
-_PROBE_VER = 'v3 选档720 长连接'
+_PROBE_VER = 'v4 播放实测 冷启动'
+
+
+def _plog_err(log, step, e):
+    # 失败时把错误原文分段亮出来（每卡 40 字），不截断丢信息。
+    txt = repr(e)
+    log(False, step + ' ' + txt[:40])
+    i = 40
+    while i < len(txt) and i < 160:
+        log(False, '…' + txt[i:i + 40])
+        i += 40
 
 
 def _probe_run():
@@ -2268,6 +2278,72 @@ def _probe_run():
                 log(resp.status == 206 and len(data) == 1048576, '代理 %s %d字节' % (resp.status, len(data)))
         except Exception as e:
             log(False, '代理 ' + repr(e)[:30])
+        # ---- v4 新增：播放实测（冷启动，模拟壳点播第 1 集全程）----
+        # 前面几步已把缓存焐热，量不出真点播的耗时；这里先清掉索引/分片
+        # 缓存，再从取址开始完整跑一遍点播：取址→首字节→全片顺序拉取，
+        # 每步计时；失败时把错误原文分段亮出来。首字节>10s 或均速过低，
+        # 就是壳点播时等不及/供不上的实锤。
+        out.append('▶ 播放实测 第1集 冷启动')
+        _PROBE['lines'] = list(out)
+        with _PROXY_LOCK:
+            _PREP_CACHE.clear()
+            _CHUNK_CACHE.clear()
+        url2 = key2 = ''
+        t_first = None
+        try:
+            t0 = _time.time()
+            url2, key2 = _fetch_video_url(ep)
+            log(True, '实测取址 %.1fs' % (_time.time() - t0))
+        except Exception as e:
+            _plog_err(log, '实测取址', e)
+        if url2:
+            kb2 = bytes.fromhex(key2) if key2 else b''
+            ok_first = False
+            try:
+                port = _ensure_server()
+                u2 = 'http://127.0.0.1:%d/play?u=%s&k=%s' % (
+                    port, urllib.parse.quote(url2, safe=''),
+                    urllib.parse.quote(key2, safe=''))
+                t0 = _time.time()
+                req = urllib.request.Request(u2, headers={'Range': 'bytes=0-65535'})
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    first = resp.read(1)
+                    t_first = _time.time() - t0
+                    rest = resp.read()
+                    status = resp.status
+                ok_first = (status == 206 and len(first) == 1)
+                log(ok_first, '首字节 %.1fs %d字节' % (t_first, 1 + len(rest)))
+            except Exception as e:
+                _plog_err(log, '首字节', e)
+            if ok_first:
+                try:
+                    total = prep['total']
+                    got = 65536
+                    t_all0 = _time.time()
+                    slowest = 0.0
+                    while got < total and got < 8 * 1048576:
+                        nxt = min(got + 1048576, total)
+                        req = urllib.request.Request(
+                            u2, headers={'Range': 'bytes=%d-%d' % (got, nxt - 1)})
+                        tc = _time.time()
+                        with urllib.request.urlopen(req, timeout=30) as resp:
+                            data = resp.read()
+                        slowest = max(slowest, _time.time() - tc)
+                        got += len(data)
+                        if len(data) == 0:
+                            break
+                    t_all = _time.time() - t_all0
+                    rate = (got - 65536) / t_all if t_all > 0 else 0
+                    log(True, '全片 %.1fs %.1fM %dKB/s 最慢段%.1fs' % (
+                        t_all, got / 1048576, rate / 1024, slowest))
+                    if t_first is not None and t_first > 10:
+                        log(False, '结论 首字节%.1fs 壳大概率等不及' % t_first)
+                    elif rate < 100 * 1024:
+                        log(False, '结论 均速%dKB/s 供不上播放' % (rate / 1024))
+                    else:
+                        log(True, '结论 供得上')
+                except Exception as e:
+                    _plog_err(log, '全片拉取', e)
     finally:
         _PROBE['done'] = True
         if out:

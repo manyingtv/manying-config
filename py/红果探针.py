@@ -92,6 +92,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import http.client
 
 try:
     from base.spider import Spider as _BaseSpider
@@ -1416,6 +1417,7 @@ def _fetch_video_url(vid):
             raise ValueError('no quality rows')
         seed_b64 = info.get('key_seed')
         seed = base64.b64decode(seed_b64) if seed_b64 else b''
+        playable = []
         for k, q, item in rows:
             url = str(item.get('main_url') or '')
             try:
@@ -1435,8 +1437,17 @@ def _fetch_video_url(vid):
                     continue
                 if len(key) != 16:
                     continue
-            return url, (key.hex() if key else '')
-        raise ValueError('no playable row')
+            playable.append((_pve(q or k), url, key.hex() if key else ''))
+        if not playable:
+            raise ValueError('no playable row')
+        # 选档：优先 ≤720 里最高的一档（码率低、代理供得上）；全是高档时取最低档
+        under = [p for p in playable if 0 < p[0] <= 720]
+        if under:
+            chosen = max(under, key=lambda p: p[0])
+        else:
+            known = [p for p in playable if p[0] > 0]
+            chosen = min(known, key=lambda p: p[0]) if known else playable[0]
+        return chosen[1], chosen[2]
 
     body = {
         'video_id': str(vid),
@@ -1908,7 +1919,21 @@ def _decrypt_range(data, base, media_key, prep):
     return bytes(out)
 
 
-def _range_fetch_once(url, start, end):
+_CDN_CONN = {}
+_CDN_CONN_LOCK = threading.Lock()
+_CDN_NO_KEEPALIVE = set()
+
+
+def _cdn_drop(host):
+    conn = _CDN_CONN.pop(host, None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _range_fetch_once_urllib(url, start, end):
     req = urllib.request.Request(url, headers={
         'Referer': REFERER_CDN,
         'Range': 'bytes=%d-%d' % (start, end),
@@ -1929,7 +1954,50 @@ def _range_fetch_once(url, start, end):
         except Exception as ex:
             data = getattr(ex, 'partial', None) or b''
         crange = (e.headers.get('Content-Range') or '') if e.headers else ''
+    except Exception:
+        return 0, b'', ''
     return status, data, crange
+
+
+def _range_fetch_once(url, start, end):
+    # 长连接版：同一 CDN 主机复用一条 HTTPS 连接（建一次用到底），
+    # 避免每段都重新握手——电视盒子上反复建连接慢得要命。
+    # 若某主机直连建不起来（连响应都拿不到），该主机自动退回 urllib 老路。
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname
+    if not host or host in _CDN_NO_KEEPALIVE:
+        return _range_fetch_once_urllib(url, start, end)
+    path = parts.path or '/'
+    if parts.query:
+        path += '?' + parts.query
+    headers = {
+        'Referer': REFERER_CDN,
+        'Range': 'bytes=%d-%d' % (start, end),
+        'User-Agent': UA_713,
+    }
+    with _CDN_CONN_LOCK:
+        conn = _CDN_CONN.get(host)
+        if conn is None:
+            conn = http.client.HTTPSConnection(host, timeout=20)
+            _CDN_CONN[host] = conn
+        try:
+            conn.request('GET', path, headers=headers)
+            resp = conn.getresponse()
+        except Exception:
+            _cdn_drop(host)
+            _CDN_NO_KEEPALIVE.add(host)
+            return _range_fetch_once_urllib(url, start, end)
+        status = resp.status
+        crange = resp.getheader('Content-Range') or ''
+        try:
+            data = resp.read()
+        except Exception as ex:
+            data = getattr(ex, 'partial', None) or b''
+            _cdn_drop(host)
+            return status, data, crange
+        if getattr(resp, 'will_close', False):
+            _cdn_drop(host)
+        return status, data, crange
 
 
 def _range_fetch(url, start, end):
@@ -1943,6 +2011,9 @@ def _range_fetch(url, start, end):
         if got and cur > want:
             break
         status, data, crange = _range_fetch_once(url, cur, want)
+        if status == 0:
+            time.sleep(0.3)
+            continue
         m = re.match(r'^bytes (\d+)-(\d+)/(\d+)$', crange)
         if status != 206 or not m:
             raise RuntimeError('CDN range unsupported: HTTP %s' % status)
@@ -2118,94 +2189,89 @@ def _ensure_server():
 
 import time as _time
 
-_PROBE = {'lines': ['⏳ 探针运行中……'], 'done': False}
+_PROBE = {'lines': ['⏳ 探针运行中'], 'done': False}
+_PROBE_VER = 'v3 选档720 长连接'
 
 
 def _probe_run():
     out = []
-    def log(ok, label, detail=''):
-        out.append('%s %s %s' % ('✅' if ok else '❌', label, detail))
+    def log(ok, text):
+        out.append('%s %s' % ('✅' if ok else '❌', text))
         _PROBE['lines'] = list(out)
     try:
-        # 1 设备
+        log(True, _PROBE_VER)
         try:
             _ensure_device()
-            log(bool(_DEVICE.get('device_id')), '设备注册', 'device_id=%s' % (_DEVICE.get('device_id') or '空'))
+            log(bool(_DEVICE.get('device_id')), '设备 已注册' if _DEVICE.get('device_id') else '设备 没注册上')
         except Exception as e:
-            log(False, '设备注册', repr(e)[:80])
-        # 2 搜索
+            log(False, '设备 ' + repr(e)[:30])
         rows = []
         try:
             rows = _search_rows('初见玫瑰', 1)
-            log(bool(rows), '搜索初见玫瑰', '共 %d 条' % len(rows))
+            log(bool(rows), '搜索 %d条' % len(rows))
         except Exception as e:
-            log(False, '搜索', repr(e)[:80])
+            log(False, '搜索 ' + repr(e)[:30])
         if not rows:
             return
         sid = str(rows[0].get('vod_id') or '')
-        # 3 详情
         eps = []
         try:
             vod = _detail_vod(sid)
             froms = (vod.get('vod_play_url') or '').split('$$$')
             eps = froms[0].split('#') if froms else []
-            log(bool(eps), '详情取集', '共 %d 集' % len(eps))
+            log(bool(eps), '详情 %d集' % len(eps))
         except Exception as e:
-            log(False, '详情', repr(e)[:80])
+            log(False, '详情 ' + repr(e)[:30])
         if not eps:
             return
         ep = eps[0].split('$')[-1]
-        # 4 取流
         url = key = ''
         try:
             url, key = _fetch_video_url(ep)
-            log(bool(url), '取流地址', (url[:60] + '…') if url else '空')
-            log(bool(key), '解密钥匙', '长度 %d' % (len(key) // 2 if key else 0))
+            log(bool(url), '取流 ' + ('有地址' if url else '空'))
+            log(bool(key), '钥匙 %d字节' % (len(key) // 2 if key else 0))
         except Exception as e:
-            log(False, '取流', repr(e)[:80])
+            log(False, '取流 ' + repr(e)[:30])
         if not url:
             return
         kb = bytes.fromhex(key) if key else b''
-        # 5 prep
         prep = None
         try:
             t0 = _time.time()
             prep = _get_prep(url, kb)
-            log(True, '索引解析', '总长 %d 样本 %d 头 %d 用时 %.1fs' % (prep['total'], len(prep['samples']), len(prep['header']), _time.time() - t0))
+            log(True, '索引 %.1fs 总长%.0fM' % (_time.time() - t0, prep['total'] / 1048576))
         except Exception as e:
-            log(False, '索引解析', repr(e)[:80])
+            log(False, '索引 ' + repr(e)[:30])
         if prep is None:
             return
-        # 6 chunk 0/1/2
         blobs = {}
         for idx in range(3):
             try:
                 t0 = _time.time()
                 blob = _get_chunk(url, kb, idx)
                 blobs[idx] = blob
-                log(True, '数据段 %d' % idx, '%d 字节 用时 %.1fs' % (len(blob), _time.time() - t0))
+                log(True, '段%d %.1fs' % (idx, _time.time() - t0))
             except Exception as e:
-                log(False, '数据段 %d' % idx, repr(e)[:80])
-        # 7 解密抽查：拼起来的流里找视频 NAL 起始码密度
+                log(False, '段%d ' % idx + repr(e)[:26])
         try:
             joined = b''.join(blobs[i] for i in sorted(blobs))
             n = joined.count(b'\x00\x00\x00\x01')
-            log(n > 20, '解密抽查', '拼 %d 字节 NAL标记 %d 个' % (len(joined), n))
+            log(n > 20, '解密 标记%d' % n)
         except Exception as e:
-            log(False, '解密抽查', repr(e)[:80])
-        # 8 代理自测
+            log(False, '解密 ' + repr(e)[:30])
         try:
             port = _ensure_server()
             u = 'http://127.0.0.1:%d/play?u=%s&k=%s' % (port, urllib.parse.quote(url, safe=''), urllib.parse.quote(key, safe=''))
             req = urllib.request.Request(u, headers={'Range': 'bytes=0-1048575'})
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = resp.read()
-                log(resp.status == 206 and len(data) == 1048576, '代理自测', '状态 %s 回 %d 字节' % (resp.status, len(data)))
+                log(resp.status == 206 and len(data) == 1048576, '代理 %s %d字节' % (resp.status, len(data)))
         except Exception as e:
-            log(False, '代理自测', repr(e)[:80])
+            log(False, '代理 ' + repr(e)[:30])
     finally:
         _PROBE['done'] = True
-        _PROBE['lines'] = list(out) if out else ['❌ 探针无结果']
+        if out:
+            _PROBE['lines'] = list(out)
 
 
 class Spider(_BaseSpider):
@@ -2224,9 +2290,8 @@ class Spider(_BaseSpider):
             pass
 
     def homeContent(self, filter):
-        lines = _PROBE['lines']
         lst = [{'vod_id': 'p%d' % i, 'vod_name': t, 'vod_pic': '', 'vod_remarks': ''}
-               for i, t in enumerate(lines)]
+               for i, t in enumerate(_PROBE['lines'])]
         return {'class': [{'type_id': 'probe', 'type_name': '探针结果'}], 'list': lst}
 
     def categoryContent(self, tid, pg, filter, extend):

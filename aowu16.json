@@ -303,6 +303,11 @@
       "name": "自家直播",
       "type": 0,
       "url": "https://manyingtv.github.io/zijia-iptv/result.m3u"
+    },
+    {
+      "name": "咪咕",
+      "type": 0,
+      "url": "http://127.0.0.1:18977/migu.m3u"
     }
   ],
   "parses": [

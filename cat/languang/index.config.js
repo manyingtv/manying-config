@@ -39,7 +39,8 @@ var index_config_default = {
     cookie: ""
   },
   muou: {
-    url: ""
+    // 框架兜底 mo.666291.xyz 已死; 用还活着的 123.666291.xyz (用户可在配置中心「木偶域名」自改)
+    url: "https://123.666291.xyz"
   },
   wogg: {
     url: ""

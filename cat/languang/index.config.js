@@ -44,6 +44,9 @@ var index_config_default = {
   wogg: {
     url: ""
   },
+  juzhi: {
+    url: ""
+  },
   leijing: {
     url: ""
   },

@@ -92,6 +92,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import http.client
 
 try:
     from base.spider import Spider as _BaseSpider
@@ -1416,6 +1417,7 @@ def _fetch_video_url(vid):
             raise ValueError('no quality rows')
         seed_b64 = info.get('key_seed')
         seed = base64.b64decode(seed_b64) if seed_b64 else b''
+        playable = []
         for k, q, item in rows:
             url = str(item.get('main_url') or '')
             try:
@@ -1435,8 +1437,17 @@ def _fetch_video_url(vid):
                     continue
                 if len(key) != 16:
                     continue
-            return url, (key.hex() if key else '')
-        raise ValueError('no playable row')
+            playable.append((_pve(q or k), url, key.hex() if key else ''))
+        if not playable:
+            raise ValueError('no playable row')
+        # 选档：优先 ≤720 里最高的一档（码率低、代理供得上）；全是高档时取最低档
+        under = [p for p in playable if 0 < p[0] <= 720]
+        if under:
+            chosen = max(under, key=lambda p: p[0])
+        else:
+            known = [p for p in playable if p[0] > 0]
+            chosen = min(known, key=lambda p: p[0]) if known else playable[0]
+        return chosen[1], chosen[2]
 
     body = {
         'video_id': str(vid),
@@ -1908,7 +1919,21 @@ def _decrypt_range(data, base, media_key, prep):
     return bytes(out)
 
 
-def _range_fetch_once(url, start, end):
+_CDN_CONN = {}
+_CDN_CONN_LOCK = threading.Lock()
+_CDN_NO_KEEPALIVE = set()
+
+
+def _cdn_drop(host):
+    conn = _CDN_CONN.pop(host, None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _range_fetch_once_urllib(url, start, end):
     req = urllib.request.Request(url, headers={
         'Referer': REFERER_CDN,
         'Range': 'bytes=%d-%d' % (start, end),
@@ -1929,7 +1954,50 @@ def _range_fetch_once(url, start, end):
         except Exception as ex:
             data = getattr(ex, 'partial', None) or b''
         crange = (e.headers.get('Content-Range') or '') if e.headers else ''
+    except Exception:
+        return 0, b'', ''
     return status, data, crange
+
+
+def _range_fetch_once(url, start, end):
+    # 长连接版：同一 CDN 主机复用一条 HTTPS 连接（建一次用到底），
+    # 避免每段都重新握手——电视盒子上反复建连接慢得要命。
+    # 若某主机直连建不起来（连响应都拿不到），该主机自动退回 urllib 老路。
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname
+    if not host or host in _CDN_NO_KEEPALIVE:
+        return _range_fetch_once_urllib(url, start, end)
+    path = parts.path or '/'
+    if parts.query:
+        path += '?' + parts.query
+    headers = {
+        'Referer': REFERER_CDN,
+        'Range': 'bytes=%d-%d' % (start, end),
+        'User-Agent': UA_713,
+    }
+    with _CDN_CONN_LOCK:
+        conn = _CDN_CONN.get(host)
+        if conn is None:
+            conn = http.client.HTTPSConnection(host, timeout=20)
+            _CDN_CONN[host] = conn
+        try:
+            conn.request('GET', path, headers=headers)
+            resp = conn.getresponse()
+        except Exception:
+            _cdn_drop(host)
+            _CDN_NO_KEEPALIVE.add(host)
+            return _range_fetch_once_urllib(url, start, end)
+        status = resp.status
+        crange = resp.getheader('Content-Range') or ''
+        try:
+            data = resp.read()
+        except Exception as ex:
+            data = getattr(ex, 'partial', None) or b''
+            _cdn_drop(host)
+            return status, data, crange
+        if getattr(resp, 'will_close', False):
+            _cdn_drop(host)
+        return status, data, crange
 
 
 def _range_fetch(url, start, end):
@@ -1943,6 +2011,9 @@ def _range_fetch(url, start, end):
         if got and cur > want:
             break
         status, data, crange = _range_fetch_once(url, cur, want)
+        if status == 0:
+            time.sleep(0.3)
+            continue
         m = re.match(r'^bytes (\d+)-(\d+)/(\d+)$', crange)
         if status != 206 or not m:
             raise RuntimeError('CDN range unsupported: HTTP %s' % status)

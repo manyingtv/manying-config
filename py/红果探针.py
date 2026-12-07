@@ -2188,24 +2188,46 @@ def _ensure_server():
 # --------------------------------------------------------------------------
 
 import time as _time
+import base64 as _b64
 
 _PROBE = {'lines': ['⏳ 探针运行中'], 'done': False}
-_PROBE_VER = 'v5 解密测速'
+_PROBE_VER = 'v6 Java全段解密'
 
 
-def _java_aes_test(kb, iv, data):
-    # 返回 (可用?, 说明) —— 试着借安卓系统原生 AES 解密同一段数据并计时
-    from java import jclass, jarray
+def _java_decrypt_chunk(kb, raw, start, prep):
+    from java import jclass
     Cipher = jclass('javax.crypto.Cipher')
     SecretKeySpec = jclass('javax.crypto.spec.SecretKeySpec')
     IvParameterSpec = jclass('javax.crypto.spec.IvParameterSpec')
-    ks = SecretKeySpec(jarray('b')(kb), 'AES')
-    c = Cipher.getInstance('AES/CTR/NoPadding')
-    c.init(Cipher.DECRYPT_MODE, ks, IvParameterSpec(jarray('b')(bytes(iv))))
-    t0 = _time.time()
-    out = c.doFinal(jarray('b')(data))
-    dt = _time.time() - t0
-    return dt, bytes(out)
+    B64 = jclass('java.util.Base64')
+    jdec = B64.getDecoder()
+    jenc = B64.getEncoder()
+
+    def to_jb(b):
+        return jdec.decode(_b64.b64encode(b).decode('ascii'))
+
+    def to_py(jb):
+        return _b64.b64decode(jenc.encodeToString(jb))
+
+    ks = SecretKeySpec(to_jb(kb), 'AES')
+    cipher = Cipher.getInstance('AES/CTR/NoPadding')
+    out = bytearray(raw)
+    data_end = start + len(raw)
+    for s in prep['samples']:
+        ss, se = s['start'], s['end']
+        if se <= start or ss >= data_end:
+            continue
+        lo = max(ss, start)
+        hi = min(se, data_end)
+        l = lo - ss
+        seg_len = hi - lo
+        blocks, rem = divmod(l, 16)
+        iv = _iv_add(s['iv'], blocks) if blocks else s['iv']
+        piece = bytes(out[lo - start - rem:hi - start])
+        cipher.init(Cipher.DECRYPT_MODE, ks, IvParameterSpec(to_jb(bytes(iv))))
+        dec = to_py(cipher.doFinal(to_jb(piece)))
+        out[lo - start:hi - start] = dec[rem:rem + seg_len]
+    return bytes(out)
 
 
 def _probe_run():
@@ -2259,7 +2281,6 @@ def _probe_run():
             log(False, '索引 ' + repr(e)[:30])
         if prep is None:
             return
-        # 拉一段原始数据（不解密）计时
         start = _PROXY_CHUNK
         raw = None
         try:
@@ -2270,7 +2291,6 @@ def _probe_run():
             log(False, '纯拉段 ' + repr(e)[:26])
         if raw is None:
             return
-        # 纯解密计时
         dec = None
         try:
             t0 = _time.time()
@@ -2278,23 +2298,14 @@ def _probe_run():
             log(True, '纯解密 %.1fs' % (_time.time() - t0))
         except Exception as e:
             log(False, '纯解密 ' + repr(e)[:26])
-        # Java 原生解密测试：找本段第一个加密样本
         try:
-            smp = None
-            for s in prep['samples']:
-                if s['end'] > start and s['start'] >= start:
-                    smp = s
-                    break
-            if smp is None:
-                log(False, 'Java 本段无样本')
-                return
-            off = smp['start'] - start
-            seg = raw[off:off + min(len(raw) - off, 65536)]
-            dt, jout = _java_aes_test(kb, smp['iv'], seg)
-            same = dec is not None and jout == dec[off:off + len(seg)]
-            log(same, 'Java解密 %.2fs %s' % (dt, '一致' if same else '不一致'))
+            t0 = _time.time()
+            jout = _java_decrypt_chunk(kb, raw, start, prep)
+            dt = _time.time() - t0
+            same = dec is not None and jout == dec
+            log(same, 'Java全段 %.1fs %s' % (dt, '一致' if same else '不一致'))
         except Exception as e:
-            log(False, 'Java解密 ' + repr(e)[:26])
+            log(False, 'Java全段 ' + repr(e)[:26])
     finally:
         _PROBE['done'] = True
         if out:

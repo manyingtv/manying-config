@@ -50,92 +50,6 @@ CLASSES = [
 # ===========================================================
 
 
-
-# ================= 自检(分类版) =================
-import socket as _jc_socket
-import threading as _jc_threading
-from urllib.parse import urlparse as _jc_urlparse
-
-_JC = {"done": False, "started": False, "lines": []}
-_JC_LOCK = _jc_threading.Lock()
-
-
-def _jc_texts():
-    return _JC["lines"] if _JC["done"] else ["正在检测, 等几秒退出重进来看"]
-
-
-def _jc_cards():
-    return [{"vod_id": "jc%d" % i, "vod_name": t, "vod_pic": "",
-             "vod_remarks": "检测", "vod_content": t}
-            for i, t in enumerate(_jc_texts())]
-
-
-def _jc_run(sp, hosts):
-    lines = []
-
-    def add(t):
-        lines.append(t)
-
-    for h in hosts:
-        if not h:
-            continue
-        try:
-            u = _jc_urlparse(h)
-            port = u.port or (443 if u.scheme == "https" else 80)
-            s = _jc_socket.create_connection((u.hostname, port), timeout=6)
-            s.close()
-            add("✅ 域名连通: %s" % h)
-        except Exception as e:
-            add("❌ 域名连通: %s (%s)" % (h, str(e)[:60]))
-    first_vod = None
-    try:
-        cls = sp.homeContent(False).get("class", [])
-        real = [c for c in cls if str(c.get("type_id")) != "jc"]
-        add("✅ 分类表: %d 个" % len(real) if real else "❌ 分类表: 空")
-        if real:
-            tid = str(real[0].get("type_id"))
-            try:
-                cat = sp.categoryContent(tid, "1", False, None)
-                lst = cat.get("list", [])
-                add("✅ 分类片单: 「%s」%d 条" % (real[0].get("type_name", tid), len(lst)) if lst else "❌ 分类片单: 「%s」0 条" % real[0].get("type_name", tid))
-                if lst:
-                    first_vod = lst[0]
-            except Exception as e:
-                add("❌ 分类片单: " + str(e)[:80])
-    except Exception as e:
-        add("❌ 分类表: " + str(e)[:80])
-    if first_vod:
-        try:
-            det = sp.detailContent([first_vod.get("vod_id")]).get("list", [])
-            if det and det[0].get("vod_play_url"):
-                add("✅ 详情: 《%s》线路 %d 条" % (first_vod.get("vod_name", ""), len(str(det[0].get("vod_play_from", "")).split("$$$"))))
-                fu = det[0].get("vod_play_url", "")
-                ep = fu.split("#")[0]
-                ep_id = ep.split("$", 1)[1] if "$" in ep else ""
-                flag = str(det[0].get("vod_play_from", "")).split("$$$")[0]
-                try:
-                    pr = sp.playerContent(flag, ep_id, None)
-                    u = pr.get("url") or ""
-                    add("✅ 播放: 第一线取到地址" if u else "❌ 播放: 第一线没取到地址 " + str(pr.get("msg", ""))[:50])
-                except Exception as e:
-                    add("❌ 播放: " + str(e)[:80])
-            else:
-                add("❌ 详情: 《%s》打不开或没有线路" % first_vod.get("vod_name", ""))
-        except Exception as e:
-            add("❌ 详情: " + str(e)[:80])
-    with _JC_LOCK:
-        _JC["lines"] = lines
-        _JC["done"] = True
-
-
-def _jc_start(sp, hosts):
-    with _JC_LOCK:
-        if _JC["started"]:
-            return
-        _JC["started"] = True
-    _jc_threading.Thread(target=_jc_run, args=(sp, hosts), daemon=True).start()
-
-
 class Spider(BaseSpider):
     def getName(self):
         return '旺旺'
@@ -265,11 +179,9 @@ class Spider(BaseSpider):
 
     # ---------- 首页 ----------
     def homeContent(self, filter):
-        try: _jc_start(self, [CONFIG['host']])
-        except Exception: pass
         classes = [{'type_id': tid, 'type_name': name}
                    for tid, name in CLASSES]
-        return {'class': [{'type_id': 'jc', 'type_name': '🔧检测'}] + classes, 'filters': {}}
+        return {'class': classes, 'filters': {}}
 
     def homeVideoContent(self):
         try:
@@ -281,9 +193,6 @@ class Spider(BaseSpider):
 
     # ---------- 分类 ----------
     def categoryContent(self, tid, pg, filter, extend):
-        if str(tid or "").strip() == "jc":
-            cards = _jc_cards()
-            return {"page": 1, "pagecount": 1, "limit": len(cards), "total": len(cards), "list": cards}
         url = (CONFIG['host'] + '/index.php?m=vod-list-id-' + str(tid)
                + '-pg-' + str(pg)
                + '-order--by-time-class-0-year-0-letter--area--lang-.html')
@@ -303,9 +212,6 @@ class Spider(BaseSpider):
 
     # ---------- 详情 ----------
     def detailContent(self, ids):
-        _f = ids[0] if isinstance(ids, (list, tuple)) and ids else ids
-        if str(_f).startswith("jc"):
-            return {"list": [{"vod_id": str(_f), "vod_name": "检测", "vod_pic": "", "vod_content": "\n".join(_jc_texts()), "vod_play_from": "检测", "vod_play_url": "全文$jc0"}]}
         vid = str(ids[0])
         url = CONFIG['host'] + '/vod-detail-id-' + vid + '.html'
         try:
@@ -470,8 +376,6 @@ class Spider(BaseSpider):
         return u
 
     def playerContent(self, flag, id, vipFlags):
-        if str(id or "").startswith("jc"):
-            return {"parse": 0, "url": "", "msg": "这是检测结果，不是播放地址"}
         url = id if str(id).startswith('http') else CONFIG['host'] + str(id)
         found = ''
         try:

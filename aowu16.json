@@ -119,7 +119,7 @@
       "changeable": 0
     },
     {
-      "name": "📦┃橘汁┃4K",
+      "name": "🌍┃橘汁┃4K",
       "key": "AppPtbJuzhi",
       "type": 3,
       "api": "csp_AppPtbAmns",
@@ -129,7 +129,7 @@
       "ext": "Juzhi"
     },
     {
-      "name": "📦┃热播┃快速",
+      "name": "🌍┃热播┃快速",
       "key": "Rbys",
       "type": 3,
       "api": "csp_RbysAmns",
@@ -139,7 +139,7 @@
       "ext": "Rbys"
     },
     {
-      "name": "📦┃杜北┃快速",
+      "name": "🌍┃杜北┃快速",
       "key": "Dubk",
       "type": 3,
       "api": "csp_DubkAmns",
@@ -149,7 +149,7 @@
       "ext": "Dubk"
     },
     {
-      "name": "📦┃荐片┃快速",
+      "name": "🌍┃荐片┃快速",
       "key": "JPian",
       "type": 3,
       "api": "csp_JPianAmns",
@@ -159,7 +159,7 @@
       "ext": "JPian"
     },
     {
-      "name": "📦┃韩剧┃秒播",
+      "name": "🌍┃韩剧┃秒播",
       "key": "Hxq",
       "type": 3,
       "api": "csp_HxqAmns",
@@ -168,7 +168,7 @@
       "changeable": 1
     },
     {
-      "name": "📦┃金牌┃秒播",
+      "name": "🌍┃金牌┃秒播",
       "key": "JinPai",
       "type": 3,
       "api": "csp_JinPaiAmns",
@@ -177,7 +177,7 @@
       "changeable": 1
     },
     {
-      "name": "📦┃冬天┃秒播",
+      "name": "🌍┃冬天┃秒播",
       "key": "NewGrV2",
       "type": 3,
       "api": "csp_NewGrV2Amns",
@@ -187,7 +187,7 @@
       "ext": "NewGrV2"
     },
     {
-      "name": "📦┃珍珠影视",
+      "name": "🌍┃珍珠影视",
       "key": "AppV7Xyz",
       "type": 3,
       "api": "csp_AppV7Amns",
@@ -197,7 +197,7 @@
       "ext": "AppV7Xyz"
     },
     {
-      "name": "📦┃如梦影视",
+      "name": "🌍┃如梦影视",
       "key": "AppV7Xnm",
       "type": 3,
       "api": "csp_AppV7Amns",
@@ -207,7 +207,7 @@
       "ext": "AppV7Xnm"
     },
     {
-      "name": "📦┃衔石影视",
+      "name": "🌍┃衔石影视",
       "key": "AppV7Xsz",
       "type": 3,
       "api": "csp_AppV7Amns",
@@ -217,7 +217,7 @@
       "ext": "AppV7Xsz"
     },
     {
-      "name": "📦┃星舰影视",
+      "name": "🌍┃星舰影视",
       "key": "AppV7Fz",
       "type": 3,
       "api": "csp_AppV7Amns",
@@ -227,7 +227,7 @@
       "ext": "AppV7Fz"
     },
     {
-      "name": "📦┃野狼影视",
+      "name": "🌍┃野狼影视",
       "key": "AppV7Xy",
       "type": 3,
       "api": "csp_AppV7Amns",
@@ -237,7 +237,7 @@
       "ext": "AppV7Xy"
     },
     {
-      "name": "📦┃锦绣影视",
+      "name": "🌍┃锦绣影视",
       "key": "AppV7Zjdr",
       "type": 3,
       "api": "csp_AppV7Amns",
@@ -247,7 +247,7 @@
       "ext": "AppV7Zjdr"
     },
     {
-      "name": "📦┃蓝天影视",
+      "name": "🌍┃蓝天影视",
       "key": "AppV7Mtq",
       "type": 3,
       "api": "csp_AppV7Amns",
@@ -257,7 +257,7 @@
       "ext": "AppV7Mtq"
     },
     {
-      "name": "📦┃未来影视",
+      "name": "🌍┃未来影视",
       "key": "AppV7Llq",
       "type": 3,
       "api": "csp_AppV7Amns",
@@ -267,7 +267,7 @@
       "ext": "AppV7Llq"
     },
     {
-      "name": "📦┃星海影视",
+      "name": "🌍┃星海影视",
       "key": "AppV7Xhr",
       "type": 3,
       "api": "csp_AppV7Amns",
@@ -280,7 +280,7 @@
       "api": "https://lzizy.net/api.php/provide/vod/from/lzm3u8/",
       "filterable": 0,
       "key": "liangzi_kuai",
-      "name": "📦┃量子(最快)",
+      "name": "🌍┃量子(最快)",
       "quickSearch": 1,
       "searchable": 1,
       "type": 1

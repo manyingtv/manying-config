@@ -5,8 +5,7 @@ Cookie(pddf_t=令牌)重取即真页, 本文件自动处理;
 播放页 player_aaaa: 直链线 url 即 m3u8; 解析型线(蓝光等) url 是令牌,
 按站方播放器配置(/static/js/playerconfig.js)的解析口换链——
 取播放器页 data-te 后 POST 同域 /player/mplayer.php 换回真地址。
-分类表运行时向站方现拉(与官方同步), 拉不到用内置兜底表。
-第一个分类固定为「🔧检测」: 逐项查域名/首页/分类/详情/播放。"""
+分类表运行时向站方现拉(与官方同步), 拉不到用内置兜底表。"""
 
 HOSTS = ['https://zzztool.com', 'https://cadkssb.com']
 
@@ -269,102 +268,6 @@ def _is_media(u):
         '.m3u8' in u
 
 
-# ---------------- 🔧检测 ----------------
-_CK = {'started': False, 'done': False, 'items': [], 'thread': None}
-_CK_TITLES = ['域名检测', '首页检测', '分类检测', '详情检测', '播放检测']
-
-
-def _ck_add(ok, text):
-    idx = len(_CK['items'])
-    title = _CK_TITLES[idx] if idx < len(_CK_TITLES) else '检测'
-    _CK['items'].append({'ok': ok, 'title': title, 'text': text})
-
-
-def _ck_start(sp):
-    if not _CK['started']:
-        _CK['started'] = True
-        t = threading.Thread(target=_ck_run, args=(sp,), daemon=True)
-        _CK['thread'] = t
-        t.start()
-
-
-def _ck_run(sp):
-    try:
-        _ck_body()
-    except Exception as e:
-        while len(_CK['items']) < 5:
-            _ck_add(False, '检测中断(%s)' % type(e).__name__)
-    _CK['done'] = True
-
-
-def _ck_body():
-    # 1 域名: 逐个 TCP 握手
-    outs = []
-    for h in HOSTS:
-        m = re.match(r'https?://([^/:]+)(?::(\d+))?', h)
-        host, port = m.group(1), int(m.group(2) or 443)
-        t0 = time.time()
-        try:
-            s = socket.create_connection((host, port), timeout=5)
-            s.close()
-            outs.append('%s → 通 %.1fs' % (host, time.time() - t0))
-        except Exception as e:
-            outs.append('%s → 不通(%s)' % (host, type(e).__name__))
-    _ck_add(any('通' in o and '不通' not in o for o in outs),
-            '；'.join(outs))
-    # 2 首页: ajax 最新
-    home = _ajax({'mid': 1, 'page': 1, 'limit': 10})
-    hl = home.get('list') or []
-    _ck_add(bool(hl), '最新列表 %d 条，总库 %s' % (len(hl), home.get('total')))
-    # 3 分类: 第一个官方分类
-    cls = _classes(wait=True)
-    tid = cls[0]['type_id'] if cls else '1'
-    cat = _ajax({'mid': 1, 'tid': tid, 'page': 1, 'limit': 10})
-    cl = cat.get('list') or []
-    _ck_add(bool(cl), '分类「%s」第一页 %d 条' % (
-        cls[0]['type_name'] if cls else tid, len(cl)))
-    # 4 详情: 过墙拿选集
-    if not hl:
-        _ck_add(False, '首页无数据，跳过')
-        _ck_add(False, '首页无数据，跳过')
-        return
-    vid = str(hl[0].get('vod_id'))
-    html = _html(_host() + '/detail/%s.html' % vid)
-    groups = _ep_groups(html)
-    nep = sum(len(g[1]) for g in groups)
-    _ck_add(bool(groups), '《%s》%d 条线路共 %d 集' % (
-        hl[0].get('vod_name'), len(groups), nep))
-    # 5 播放: 第一集播放页取直链
-    if not groups:
-        _ck_add(False, '详情无线，跳过')
-        return
-    href = groups[0][1][0][1]
-    purl = href if href.startswith('http') else _host() + href
-    phtml = _html(purl)
-    m = re.search(r'player_aaaa\s*=\s*(\{.*?\})\s*</script>', phtml, re.S)
-    if m:
-        try:
-            d = json.loads(m.group(1))
-            u = str(d.get('url') or '')
-            if _is_media(u):
-                _ck_add(True, '线路代码 %s 直链可播 %s' % (d.get('from'),
-                                                           u[:60]))
-            else:
-                ent = _player_config().get(str(d.get('from') or '')) or {}
-                if ent.get('ps') == '1' and ent.get('parse') and u:
-                    real = _resolve_token(ent['parse'], u, purl)
-                    _ck_add(bool(real), '线路代码 %s 解析型，换链%s %s' % (
-                        d.get('from'), '成功' if real else '失败',
-                        real[:60]))
-                else:
-                    _ck_add(bool(u), '线路代码 %s，取址%s %s' % (
-                        d.get('from'), '成功' if u else '为空', u[:60]))
-        except Exception:
-            _ck_add(False, 'player_aaaa 解析失败')
-    else:
-        _ck_add(False, '播放页无 player_aaaa（长度%d）' % len(phtml))
-
-
 class Spider(_Base):
     def getName(self):
         return '枫叶'
@@ -373,7 +276,7 @@ class Spider(_Base):
         return None
 
     def homeContent(self, filter=True):
-        cls = [{'type_id': '__check__', 'type_name': '🔧检测'}] + _classes()
+        cls = _classes()
         lst = []
         try:
             d = _ajax({'mid': 1, 'page': 1, 'limit': 10})
@@ -390,22 +293,6 @@ class Spider(_Base):
             return {'list': []}
 
     def categoryContent(self, tid, pg='1', filter=False, extend=None):
-        if str(tid) == '__check__':
-            _ck_start(self)
-            t = _CK.get('thread')
-            if t is not None and t.is_alive():
-                t.join(25)
-            cards = []
-            for i, it in enumerate(_CK['items']):
-                cards.append({
-                    'vod_id': '__ck_%d' % i,
-                    'vod_name': ('✅ ' if it['ok'] else '❌ ') + it['title'],
-                    'vod_pic': '', 'vod_remarks': it['text'][:60]})
-            if not _CK['done']:
-                cards.append({'vod_id': '__ck_run', 'vod_name': '⏳ 检测进行中…',
-                              'vod_pic': '', 'vod_remarks': '还没跑完，稍后再进来看'})
-            return {'list': cards, 'page': 1, 'pagecount': 1,
-                    'limit': 20, 'total': len(cards)}
         try:
             page = int(pg)
         except Exception:
@@ -419,14 +306,6 @@ class Spider(_Base):
 
     def detailContent(self, ids):
         vid = str(ids[0]) if isinstance(ids, (list, tuple)) and ids else str(ids)
-        if vid.startswith('__ck_'):
-            try:
-                it = _CK['items'][int(vid[5:])]
-                content = ('✅ ' if it['ok'] else '❌ ') + it['title'] + '\n' + it['text']
-            except Exception:
-                content = '检测还在后台跑，稍等一会儿再进「🔧检测」看。'
-            return {'list': [{'vod_id': vid, 'vod_name': '检测结果',
-                              'vod_pic': '', 'vod_content': content}]}
         html = _html(_host() + '/detail/%s.html' % vid)
         if _PCFG['v'] is None:
             # 预热播放器配置, 省得第一次点解析型线路时现拉、超时失败

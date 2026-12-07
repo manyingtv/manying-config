@@ -14,15 +14,6 @@
       "changeable": 1
     },
     {
-      "key": "Migu",
-      "name": "咪咕",
-      "type": 3,
-      "api": "./咪咕/全家享咪咕.py",
-      "searchable": 1,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
       "key": "Shixiong",
       "name": "师兄app",
       "type": 3,

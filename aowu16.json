@@ -3,7 +3,7 @@
   "sites": [
     {
       "key": "Douban",
-      "name": "🔥┃豆瓣┃推荐",
+      "name": "豆瓣┃推荐",
       "type": 3,
       "api": "./py/豆瓣.py",
       "searchable": 0,
@@ -119,7 +119,7 @@
       "changeable": 0
     },
     {
-      "name": "🍿┃橘汁┃4K",
+      "name": "橘汁┃4K",
       "key": "AppPtbJuzhi",
       "type": 3,
       "api": "csp_AppPtbAmns",
@@ -129,7 +129,7 @@
       "ext": "Juzhi"
     },
     {
-      "name": "🔆┃热播┃快速",
+      "name": "热播┃快速",
       "key": "Rbys",
       "type": 3,
       "api": "csp_RbysAmns",
@@ -139,7 +139,7 @@
       "ext": "Rbys"
     },
     {
-      "name": "🔆┃杜北┃快速",
+      "name": "杜北┃快速",
       "key": "Dubk",
       "type": 3,
       "api": "csp_DubkAmns",
@@ -149,7 +149,7 @@
       "ext": "Dubk"
     },
     {
-      "name": "🔆┃荐片┃快速",
+      "name": "荐片┃快速",
       "key": "JPian",
       "type": 3,
       "api": "csp_JPianAmns",
@@ -159,7 +159,7 @@
       "ext": "JPian"
     },
     {
-      "name": "🚀┃韩剧┃秒播",
+      "name": "韩剧┃秒播",
       "key": "Hxq",
       "type": 3,
       "api": "csp_HxqAmns",
@@ -168,7 +168,7 @@
       "changeable": 1
     },
     {
-      "name": "🚀┃金牌┃秒播",
+      "name": "金牌┃秒播",
       "key": "JinPai",
       "type": 3,
       "api": "csp_JinPaiAmns",
@@ -177,7 +177,7 @@
       "changeable": 1
     },
     {
-      "name": "🚀┃冬天┃秒播",
+      "name": "冬天┃秒播",
       "key": "NewGrV2",
       "type": 3,
       "api": "csp_NewGrV2Amns",

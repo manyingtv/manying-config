@@ -1908,7 +1908,7 @@ def _decrypt_range(data, base, media_key, prep):
     return bytes(out)
 
 
-def _range_fetch(url, start, end):
+def _range_fetch_once(url, start, end):
     req = urllib.request.Request(url, headers={
         'Referer': REFERER_CDN,
         'Range': 'bytes=%d-%d' % (start, end),
@@ -1916,18 +1916,51 @@ def _range_fetch(url, start, end):
     })
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
-            status, data = resp.status, resp.read()
+            status = resp.status
             crange = resp.headers.get('Content-Range') or ''
+            try:
+                data = resp.read()
+            except Exception as ex:
+                data = getattr(ex, 'partial', None) or b''
     except urllib.error.HTTPError as e:
-        status, data = e.code, e.read()
+        status = e.code
+        try:
+            data = e.read()
+        except Exception as ex:
+            data = getattr(ex, 'partial', None) or b''
         crange = (e.headers.get('Content-Range') or '') if e.headers else ''
-    m = re.match(r'^bytes (\d+)-(\d+)/(\d+)$', crange)
-    if status != 206 or not m:
-        raise RuntimeError('CDN range unsupported: HTTP %s' % status)
-    s, a, total = (int(m.group(i)) for i in (1, 2, 3))
-    if s != start or a != min(end, total - 1) or len(data) != a - start + 1:
+    return status, data, crange
+
+
+def _range_fetch(url, start, end):
+    # CDN 偶发提前断流（少给尾巴几 KB）：单次读不全不算失败，
+    # 从断点续拉缺口，拼满整段再返回（最多续拉 8 次）。
+    got = bytearray()
+    total = None
+    for _ in range(12):
+        want = end if total is None else min(end, total - 1)
+        cur = start + len(got)
+        if got and cur > want:
+            break
+        status, data, crange = _range_fetch_once(url, cur, want)
+        m = re.match(r'^bytes (\d+)-(\d+)/(\d+)$', crange)
+        if status != 206 or not m:
+            raise RuntimeError('CDN range unsupported: HTTP %s' % status)
+        s, a, total = (int(m.group(i)) for i in (1, 2, 3))
+        if s != cur:
+            raise RuntimeError('CDN range start mismatch')
+        take = a - s + 1
+        if len(data) > take:
+            data = data[:take]
+        got += data
+        if len(got) <= want - start:
+            time.sleep(0.3)
+    if total is None:
+        raise RuntimeError('CDN range unsupported')
+    want_len = min(end, total - 1) - start + 1
+    if len(got) != want_len:
         raise RuntimeError('CDN range incomplete')
-    return data, total
+    return bytes(got), total
 
 
 def _get_prep(cdn_url, key_bytes):

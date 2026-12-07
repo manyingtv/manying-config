@@ -2190,17 +2190,22 @@ def _ensure_server():
 import time as _time
 
 _PROBE = {'lines': ['⏳ 探针运行中'], 'done': False}
-_PROBE_VER = 'v4 播放实测 冷启动'
+_PROBE_VER = 'v5 解密测速'
 
 
-def _plog_err(log, step, e):
-    # 失败时把错误原文分段亮出来（每卡 40 字），不截断丢信息。
-    txt = repr(e)
-    log(False, step + ' ' + txt[:40])
-    i = 40
-    while i < len(txt) and i < 160:
-        log(False, '…' + txt[i:i + 40])
-        i += 40
+def _java_aes_test(kb, iv, data):
+    # 返回 (可用?, 说明) —— 试着借安卓系统原生 AES 解密同一段数据并计时
+    from java import jclass, jarray
+    Cipher = jclass('javax.crypto.Cipher')
+    SecretKeySpec = jclass('javax.crypto.spec.SecretKeySpec')
+    IvParameterSpec = jclass('javax.crypto.spec.IvParameterSpec')
+    ks = SecretKeySpec(jarray('b')(kb), 'AES')
+    c = Cipher.getInstance('AES/CTR/NoPadding')
+    c.init(Cipher.DECRYPT_MODE, ks, IvParameterSpec(jarray('b')(bytes(iv))))
+    t0 = _time.time()
+    out = c.doFinal(jarray('b')(data))
+    dt = _time.time() - t0
+    return dt, bytes(out)
 
 
 def _probe_run():
@@ -2249,101 +2254,47 @@ def _probe_run():
         try:
             t0 = _time.time()
             prep = _get_prep(url, kb)
-            log(True, '索引 %.1fs 总长%.0fM' % (_time.time() - t0, prep['total'] / 1048576))
+            log(True, '索引 %.1fs 总长%.1fM' % (_time.time() - t0, prep['total'] / 1048576))
         except Exception as e:
             log(False, '索引 ' + repr(e)[:30])
         if prep is None:
             return
-        blobs = {}
-        for idx in range(3):
-            try:
-                t0 = _time.time()
-                blob = _get_chunk(url, kb, idx)
-                blobs[idx] = blob
-                log(True, '段%d %.1fs' % (idx, _time.time() - t0))
-            except Exception as e:
-                log(False, '段%d ' % idx + repr(e)[:26])
-        try:
-            joined = b''.join(blobs[i] for i in sorted(blobs))
-            n = joined.count(b'\x00\x00\x00\x01')
-            log(n > 20, '解密 标记%d' % n)
-        except Exception as e:
-            log(False, '解密 ' + repr(e)[:30])
-        try:
-            port = _ensure_server()
-            u = 'http://127.0.0.1:%d/play?u=%s&k=%s' % (port, urllib.parse.quote(url, safe=''), urllib.parse.quote(key, safe=''))
-            req = urllib.request.Request(u, headers={'Range': 'bytes=0-1048575'})
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = resp.read()
-                log(resp.status == 206 and len(data) == 1048576, '代理 %s %d字节' % (resp.status, len(data)))
-        except Exception as e:
-            log(False, '代理 ' + repr(e)[:30])
-        # ---- v4 新增：播放实测（冷启动，模拟壳点播第 1 集全程）----
-        # 前面几步已把缓存焐热，量不出真点播的耗时；这里先清掉索引/分片
-        # 缓存，再从取址开始完整跑一遍点播：取址→首字节→全片顺序拉取，
-        # 每步计时；失败时把错误原文分段亮出来。首字节>10s 或均速过低，
-        # 就是壳点播时等不及/供不上的实锤。
-        out.append('▶ 播放实测 第1集 冷启动')
-        _PROBE['lines'] = list(out)
-        with _PROXY_LOCK:
-            _PREP_CACHE.clear()
-            _CHUNK_CACHE.clear()
-        url2 = key2 = ''
-        t_first = None
+        # 拉一段原始数据（不解密）计时
+        start = _PROXY_CHUNK
+        raw = None
         try:
             t0 = _time.time()
-            url2, key2 = _fetch_video_url(ep)
-            log(True, '实测取址 %.1fs' % (_time.time() - t0))
+            raw, _ = _range_fetch(url, start, start + _PROXY_CHUNK - 1)
+            log(True, '纯拉段 %.1fs' % (_time.time() - t0))
         except Exception as e:
-            _plog_err(log, '实测取址', e)
-        if url2:
-            kb2 = bytes.fromhex(key2) if key2 else b''
-            ok_first = False
-            try:
-                port = _ensure_server()
-                u2 = 'http://127.0.0.1:%d/play?u=%s&k=%s' % (
-                    port, urllib.parse.quote(url2, safe=''),
-                    urllib.parse.quote(key2, safe=''))
-                t0 = _time.time()
-                req = urllib.request.Request(u2, headers={'Range': 'bytes=0-65535'})
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    first = resp.read(1)
-                    t_first = _time.time() - t0
-                    rest = resp.read()
-                    status = resp.status
-                ok_first = (status == 206 and len(first) == 1)
-                log(ok_first, '首字节 %.1fs %d字节' % (t_first, 1 + len(rest)))
-            except Exception as e:
-                _plog_err(log, '首字节', e)
-            if ok_first:
-                try:
-                    total = prep['total']
-                    got = 65536
-                    t_all0 = _time.time()
-                    slowest = 0.0
-                    while got < total and got < 8 * 1048576:
-                        nxt = min(got + 1048576, total)
-                        req = urllib.request.Request(
-                            u2, headers={'Range': 'bytes=%d-%d' % (got, nxt - 1)})
-                        tc = _time.time()
-                        with urllib.request.urlopen(req, timeout=30) as resp:
-                            data = resp.read()
-                        slowest = max(slowest, _time.time() - tc)
-                        got += len(data)
-                        if len(data) == 0:
-                            break
-                    t_all = _time.time() - t_all0
-                    rate = (got - 65536) / t_all if t_all > 0 else 0
-                    log(True, '全片 %.1fs %.1fM %dKB/s 最慢段%.1fs' % (
-                        t_all, got / 1048576, rate / 1024, slowest))
-                    if t_first is not None and t_first > 10:
-                        log(False, '结论 首字节%.1fs 壳大概率等不及' % t_first)
-                    elif rate < 100 * 1024:
-                        log(False, '结论 均速%dKB/s 供不上播放' % (rate / 1024))
-                    else:
-                        log(True, '结论 供得上')
-                except Exception as e:
-                    _plog_err(log, '全片拉取', e)
+            log(False, '纯拉段 ' + repr(e)[:26])
+        if raw is None:
+            return
+        # 纯解密计时
+        dec = None
+        try:
+            t0 = _time.time()
+            dec = _decrypt_range(raw, start, kb, prep)
+            log(True, '纯解密 %.1fs' % (_time.time() - t0))
+        except Exception as e:
+            log(False, '纯解密 ' + repr(e)[:26])
+        # Java 原生解密测试：找本段第一个加密样本
+        try:
+            smp = None
+            for s in prep['samples']:
+                if s['end'] > start and s['start'] >= start:
+                    smp = s
+                    break
+            if smp is None:
+                log(False, 'Java 本段无样本')
+                return
+            off = smp['start'] - start
+            seg = raw[off:off + min(len(raw) - off, 65536)]
+            dt, jout = _java_aes_test(kb, smp['iv'], seg)
+            same = dec is not None and jout == dec[off:off + len(seg)]
+            log(same, 'Java解密 %.2fs %s' % (dt, '一致' if same else '不一致'))
+        except Exception as e:
+            log(False, 'Java解密 ' + repr(e)[:26])
     finally:
         _PROBE['done'] = True
         if out:

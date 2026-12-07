@@ -1459,6 +1459,28 @@ def _fetch_video_url(vid):
     return _signed_post(API_MODEL, {}, body, 'video model', parse_fn)
 
 
+_SEASON_SUFFIX = re.compile(r'第[0-9一二三四五六七八九十百]+[季部]$')
+
+
+def _title_norm(s):
+    s = re.sub(r'[《》\s]+', '', str(s or ''))
+    return _SEASON_SUFFIX.sub('', s)
+
+
+def _relevant_rows(rows, keyword):
+    """搜索相关性收口：接口会把不相干的真短剧当推荐塞进来，这里按片名与
+    搜索词的包含关系只留真匹配；一条都不匹配时只留第一条兜底。"""
+    q = _title_norm(keyword)
+    if not q or len(rows) <= 1:
+        return rows
+    hits = []
+    for r in rows:
+        t = _title_norm(r.get('vod_name'))
+        if t and (q in t or t in q):
+            hits.append(r)
+    return hits if hits else rows[:1]
+
+
 def _search_rows(keyword, page):
     _ensure_device()
     now_ms = int(time.time() * 1000)
@@ -1535,7 +1557,7 @@ def _search_rows(keyword, page):
                 'vod_pic': v.get('cover') or '',
                 'vod_remarks': '全%d集' % epc,
             })
-    return rows
+    return _relevant_rows(rows, keyword)
 
 
 def _detail_vod(series_id):

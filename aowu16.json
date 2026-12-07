@@ -119,6 +119,15 @@
       "changeable": 0
     },
     {
+      "key": "hongguo_probe",
+      "name": "红果探针",
+      "type": 3,
+      "api": "https://manyingtv.github.io/manying-config/py/红果探针.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "name": "🌍┃橘汁┃4K",
       "key": "AppPtbJuzhi",
       "type": 3,

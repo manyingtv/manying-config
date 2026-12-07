@@ -198,6 +198,7 @@ def _filters():
 # ================= 本地直播服务（随 init 后台启动，界面无变化） =================
 _MG_PLAY_HOST = "play.miguvideo.com"
 _MG_APP_VERSION = "2600034600"
+from datetime import datetime as _mg_datetime
 import random as _mg_random
 import ssl as _mg_ssl
 import threading as _mg_threading
@@ -212,7 +213,7 @@ def _mg_md5(s):
 
 def _mg_ddcalcu(pu_data, pid):
     keys = "cdabyzwxkl"
-    datestr = datetime.now().strftime("%Y%m%d")
+    datestr = _mg_datetime.now().strftime("%Y%m%d")
     out = []
     n = len(pu_data)
     for i in range((n + 1) // 2):

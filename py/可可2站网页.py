@@ -365,6 +365,12 @@ class Spider(_BaseSpider):
                 parts.append('%s$%s' % (ep_name, href))
             play_from.append(label)
             play_url.append('#'.join(parts))
+        # 线路置顶: 大陆专用 (用户实测最快) 固定排第一, 其余保持页面原序
+        for i, lb in enumerate(play_from):
+            if lb.strip() == '大陆专用' and i > 0:
+                play_from.insert(0, play_from.pop(i))
+                play_url.insert(0, play_url.pop(i))
+                break
         vod = {
             'vod_id': vid,
             'vod_name': name,

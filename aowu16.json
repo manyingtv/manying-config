@@ -119,15 +119,6 @@
       "changeable": 0
     },
     {
-      "key": "Senlin",
-      "name": "森林-外挂",
-      "type": 3,
-      "api": "./py/森林-外挂.py",
-      "searchable": 1,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
       "name": "🌍┃橘汁┃4K",
       "key": "AppPtbJuzhi",
       "type": 3,

@@ -1707,12 +1707,16 @@ def _read_box(t, e):
 
 
 def _find_box(t, typ, start=0):
+    # 语义与逐字节扫描完全一致（返回 start 之后第一个能解析成该类型盒子的位置），
+    # 但用 bytes.find 跳到类型字节出现处再校验，避免逐字节 _read_box 的百万级调用。
+    tb = typ.encode('latin-1') if isinstance(typ, str) else bytes(typ)
     n = max(0, start)
-    while n + 8 <= len(t):
-        b = _read_box(t, n)
+    i = t.find(tb, n + 4)
+    while i >= 4:
+        b = _read_box(t, i - 4)
         if b and b['type'] == typ:
             return b
-        n += 1
+        i = t.find(tb, i + 1)
     return None
 
 
@@ -1750,20 +1754,21 @@ def _parse_trak(t, trak_box):
     if sample_size:
         sizes = [sample_size] * count
     else:
-        sizes = []
-        for w in range(count):
-            if 12 + (w + 1) * 4 > len(stsz):
-                break
-            sizes.append(struct.unpack_from('>I', stsz, 12 + w * 4)[0])
+        if 12 + count * 4 > len(stsz):
+            return None
+        sizes = list(struct.unpack_from('>%dI' % count, stsz, 12))
     if len(sizes) != count:
         return None
     x = struct.unpack_from('>I', t, co['bodyStart'] + 4)[0] if co['bodyStart'] + 8 <= co['offset'] + co['size'] else 0
-    offsets = []
-    for w in range(x):
-        pos = co['bodyStart'] + 8 + w * (8 if co['type'] == 'co64' else 4)
-        if pos + (8 if co['type'] == 'co64' else 4) > co['offset'] + co['size']:
-            return None
-        offsets.append(_u64be(t, pos) if co['type'] == 'co64' else struct.unpack_from('>I', t, pos)[0])
+    esz = 8 if co['type'] == 'co64' else 4
+    if co['bodyStart'] + 8 + x * esz > co['offset'] + co['size']:
+        return None
+    if co['type'] == 'co64':
+        offsets = list(struct.unpack_from('>%dQ' % x, t, co['bodyStart'] + 8)) if x else []
+        if any(v > (1 << 63) for v in offsets):
+            raise ValueError('MP4 offset too large')
+    else:
+        offsets = list(struct.unpack_from('>%dI' % x, t, co['bodyStart'] + 8)) if x else []
     f = struct.unpack_from('>I', stsc, 4)[0]
     stsc_entries = []
     for w in range(f):
@@ -1773,12 +1778,21 @@ def _parse_trak(t, trak_box):
         stsc_entries.append((struct.unpack_from('>I', stsc, pos)[0],
                              struct.unpack_from('>I', stsc, pos + 4)[0]))
     spc = []
-    for ci in range(len(offsets)):
+    if all(stsc_entries[i][0] <= stsc_entries[i + 1][0] for i in range(len(stsc_entries) - 1)):
+        ei = 0
         v = 0
-        for first_chunk, per in stsc_entries:
-            if first_chunk <= ci + 1:
-                v = per
-        spc.append(v)
+        for ci in range(len(offsets)):
+            while ei < len(stsc_entries) and stsc_entries[ei][0] <= ci + 1:
+                v = stsc_entries[ei][1]
+                ei += 1
+            spc.append(v)
+    else:
+        for ci in range(len(offsets)):
+            v = 0
+            for first_chunk, per in stsc_entries:
+                if first_chunk <= ci + 1:
+                    v = per
+            spc.append(v)
     m = saiz[4]
     g = struct.unpack_from('>I', saiz, 5)[0]
     if g != count:
@@ -2105,11 +2119,31 @@ def _range_fetch(url, start, end):
     return bytes(got), total
 
 
+_PREP_BUILDING = {}
+
+
 def _get_prep(cdn_url, key_bytes):
     ck = 'prep:%s' % cdn_url
-    with _PROXY_LOCK:
-        if ck in _PREP_CACHE:
-            return _PREP_CACHE[ck]
+    ev = None
+    while True:
+        with _PROXY_LOCK:
+            if ck in _PREP_CACHE:
+                return _PREP_CACHE[ck]
+            ev = _PREP_BUILDING.get(ck)
+            if ev is None:
+                ev = threading.Event()
+                _PREP_BUILDING[ck] = ev
+                break
+        ev.wait()
+    try:
+        return _build_prep(ck, cdn_url, key_bytes)
+    finally:
+        with _PROXY_LOCK:
+            _PREP_BUILDING.pop(ck, None)
+        ev.set()
+
+
+def _build_prep(ck, cdn_url, key_bytes):
     data, total = _range_fetch(cdn_url, 0, 262143)
     if len(data) < 16 or data[4:8] != b'ftyp':
         raise RuntimeError('not MP4')
@@ -2328,6 +2362,11 @@ class Spider(_BaseSpider):
         main_url, key = _fetch_video_url(str(id))
         if not key:
             return {'parse': 0, 'url': main_url, 'header': {}}
+        try:
+            kb = bytes.fromhex(key)
+            threading.Thread(target=lambda: _get_prep(main_url, kb), daemon=True).start()
+        except Exception:
+            pass
         port = _ensure_server()
         proxy = 'http://127.0.0.1:%d/play?u=%s&k=%s' % (
             port, urllib.parse.quote(main_url, safe=''),

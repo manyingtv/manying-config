@@ -120,9 +120,9 @@
     },
     {
       "key": "Senlin",
-      "name": "森林影视",
+      "name": "森林-外挂",
       "type": 3,
-      "api": "./py/森林影视.py",
+      "api": "./py/森林-外挂.py",
       "searchable": 1,
       "quickSearch": 0,
       "changeable": 0

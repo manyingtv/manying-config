@@ -16,6 +16,12 @@
             密钥序号 (0-29) 在响应头 mcg821-a, 30 把密钥见下方参数表;
             AES-GCM 在本文件内以纯 Python 实现 (无第三方加密库)
   播放地址: 详情只给分集令牌, 播放时经 /api.php/app/decode/url/ 解码为直链
+  线路排序: 按线路集合并发实测各线第一集的解码耗时自动排序 (快者靠前,
+            探测失败沉底, 名字带 4K 的线永不居首); 探测全挂回退静态序
+            CO4K→NB蓝光→青山蓝光→ZJ4K; 排序按线路集合缓存 30 分钟:
+            新鲜时直接用、快过期后台刷新, 只有冷缓存等探测 (封顶 2 秒,
+            超时先回静态序, 结果回来更新缓存); 探测顺带把各线第一集
+            地址预热进播放缓存 (20 分钟), 点播直接命中
 本文件全部方法返回 dict (hipy 方言)。
 ================================================================================
 """
@@ -50,7 +56,7 @@ CATS = {'1': '电影', '2': '剧集', '3': '动漫', '4': '综艺'}
 # 服务端已停用的线路 (解码回 "线路暂时停用"), 不保留:
 # PAN1 = decode_status=2; BBA 实测两片均停用 (2026-11-30)
 DROP_FROM = {'PAN1', 'BBA'}
-LINE_FIRST = ('青山蓝光', 'CO4K')    # 线路置顶顺序: 青山蓝光第一, CO4K第二, 其余按站方排序
+LINE_FIRST = ('CO4K', 'NB蓝光', '青山蓝光', 'ZJ4K')    # 静态序: 仅作自动排序全挂时的兜底
 
 
 def _line_rank(show, frm):
@@ -75,7 +81,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 try:
     from base.spider import Spider as _BaseSpider
@@ -206,6 +212,12 @@ class Spider(_BaseSpider):
         self._host = None
         self._local = threading.local()
         self._home_cache = None
+        self._play_cache = {}
+        self._play_cache_lock = threading.Lock()
+        self._sort_cache = {}
+        self._sort_lock = threading.Lock()
+        self._probing = set()
+        self._probe_events = {}
 
     # ---- 签名与请求 -------------------------------------------------------
     def _sign_headers(self):
@@ -352,9 +364,32 @@ class Spider(_BaseSpider):
             return cache[1], cache[2]
         classes = [{'type_id': k, 'type_name': v} for k, v in CATS.items()]
         items, seen = [], set()
+
+        def _home_req():
+            try:
+                obj = self._api('/api.php/app/index/home')
+                return obj.get('data') or {}
+            except Exception:
+                return {}
+
+        def _fill(tn):
+            try:
+                o = self._api('/api.php/app/filter/vod',
+                              {'type_name': tn, 'page': '1'})
+                return o.get('data') or []
+            except Exception:
+                return []
+
+        # 推荐位与电影/剧集第一页三路并发 (原来是先等推荐回来再补拉, 白等一轮);
+        # 合并规则不变: 推荐在前, 推荐不足 12 条才依次补电影、剧集, 总量封顶 30
+        ex = ThreadPoolExecutor(max_workers=3)
         try:
-            obj = self._api('/api.php/app/index/home')
-            data = obj.get('data') or {}
+            f_home = ex.submit(_home_req)
+            f_fills = [ex.submit(_fill, tn) for tn in ('电影', '剧集')]
+            try:
+                data = f_home.result(timeout=12)
+            except Exception:
+                data = {}
             cats = data.get('categories') or []
             if cats:
                 classes = [
@@ -366,21 +401,8 @@ class Spider(_BaseSpider):
                 if vid and vid not in seen:
                     seen.add(vid)
                     items.append(self._item(v))
-        except Exception:
-            pass
-        if len(items) < 12:
-            # 站方推荐位只有几条, 首页太空: 并发补拉电影/剧集第一页凑满
-            def _fill(tn):
-                try:
-                    o = self._api('/api.php/app/filter/vod',
-                                  {'type_name': tn, 'page': '1'})
-                    return o.get('data') or []
-                except Exception:
-                    return []
-            ex = ThreadPoolExecutor(max_workers=2)
-            try:
-                futs = [ex.submit(_fill, tn) for tn in ('电影', '剧集')]
-                for fut in futs:
+            if len(items) < 12:
+                for fut in f_fills:
                     try:
                         rows = fut.result(timeout=8)
                     except Exception:
@@ -390,8 +412,8 @@ class Spider(_BaseSpider):
                         if vid and vid not in seen:
                             seen.add(vid)
                             items.append(self._item(v))
-            finally:
-                ex.shutdown(wait=False)
+        finally:
+            ex.shutdown(wait=False)
         items = items[:30]
         self._home_cache = (now, classes, items)
         return classes, items
@@ -420,6 +442,183 @@ class Spider(_BaseSpider):
         pagecount = pg + 1 if len(lst) >= 24 else pg
         return {'list': lst, 'page': pg, 'pagecount': pagecount,
                 'limit': 24, 'total': pagecount * 24}
+
+    # ---- 播放地址解析 / 缓存 / 线路自动排序 --------------------------------
+    def _decode(self, frm, token):
+        """走 playerContent 平时同一趟 decode 接口取直链, 失败抛错或回空串。"""
+        obj = self._api('/api.php/app/decode/url/', {
+            'url': token, 'vodFrom': frm, '_t': int(time.time() * 1000)})
+        if obj.get('code') == 1 and obj.get('data'):
+            return str(obj['data']).strip()
+        return ''
+
+    def _play_cache_get(self, key):
+        cache = getattr(self, '_play_cache', None)
+        if not cache:
+            return ''
+        with self._play_cache_lock:
+            ent = cache.get(key)
+        if ent and time.time() - ent[0] < 1200:    # 地址缓存 20 分钟
+            return ent[1]
+        return ''
+
+    def _play_cache_put(self, key, url):
+        if not url:
+            return
+        cache = getattr(self, '_play_cache', None)
+        if cache is None:
+            self._play_cache = cache = {}
+            self._play_cache_lock = threading.Lock()
+        with self._play_cache_lock:
+            if len(cache) >= 128:
+                for k in sorted(cache, key=lambda k: cache[k][0])[:32]:
+                    cache.pop(k, None)
+            cache[key] = (time.time(), url)
+
+    @staticmethod
+    def _is_4k(show, frm):
+        return '4k' in ('%s %s' % (show or '', frm or '')).lower()
+
+    def _static_order(self, lines):
+        return sorted(lines, key=lambda x: (_line_rank(x[1], x[2]), -x[0]))
+
+    def _probe_one(self, line):
+        """探测一条线: 第一集走一趟 decode, 回 (frm, 耗时或 None)。
+        成功顺带把地址预热进播放缓存, 之后点播 (含新第一条线) 直接命中。"""
+        frm = line[2]
+        first = line[3].split('#')[0]
+        token = first.split('@@', 1)[1] if '@@' in first else ''
+        if not token:
+            return frm, None
+        t0 = time.time()
+        try:
+            url = self._decode(frm, token)
+        except Exception:
+            return frm, None
+        if not url:
+            return frm, None
+        self._play_cache_put('%s@@%s' % (frm, token), url)
+        return frm, time.time() - t0
+
+    def _rank(self, lines, times):
+        """按实测耗时排: 成功者快者靠前, 失败者沉底保持原相对序;
+        铁律: 4K 线永不居首 — 第一是 4K 时把成功里最快的非 4K 线提到第一。"""
+        ok = [ln for ln in lines if ln[2] in times]
+        ok.sort(key=lambda ln: times[ln[2]])
+        failed = [ln for ln in lines if ln[2] not in times]
+        ranked = ok + failed
+        if ranked and self._is_4k(ranked[0][1], ranked[0][2]):
+            for ln in ok:
+                if not self._is_4k(ln[1], ln[2]):
+                    ranked.remove(ln)
+                    ranked.insert(0, ln)
+                    break
+        return ranked
+
+    def _apply_order(self, lines, seq):
+        pos = {frm: i for i, frm in enumerate(seq)}
+        return sorted(lines, key=lambda x: (
+            pos.get(x[2], len(pos)), _line_rank(x[1], x[2]), -x[0]))
+
+    def _store_sort(self, key, ranked):
+        try:
+            with self._sort_lock:
+                if len(self._sort_cache) >= 32:
+                    self._sort_cache.clear()
+                self._sort_cache[key] = (
+                    time.time(), [ln[2] for ln in ranked])
+        except Exception:
+            pass
+
+    def _ensure_probe(self, key, lines):
+        """保证该线路集合有一趟探测在后台跑, 返回 (完成事件, 是否本次启动)。
+        已有探测在跑时不重复启动, 且后续调用不再陪等。"""
+        try:
+            with self._sort_lock:
+                ev = self._probe_events.get(key)
+                if ev is not None:
+                    return ev, False
+                ev = threading.Event()
+                self._probe_events[key] = ev
+                self._probing.add(key)
+        except Exception:
+            return None, False
+        t = threading.Thread(target=self._probe_job,
+                             args=(key, list(lines)))
+        t.daemon = True
+        t.start()
+        return ev, True
+
+    def _probe_job(self, key, lines):
+        """后台探测一趟: 并发测各线第一集 decode 耗时 (整体 20 秒兜底),
+        有结果就按实测序更新排序缓存; 全挂则不写缓存, 等下次冷开重试。"""
+        try:
+            times = {}
+            ex = ThreadPoolExecutor(max_workers=min(4, len(lines)))
+            try:
+                futs = [ex.submit(self._probe_one, ln) for ln in lines]
+                try:
+                    for fut in as_completed(futs, timeout=20):
+                        try:
+                            frm, dt = fut.result()
+                        except Exception:
+                            continue
+                        if dt is not None:
+                            times[frm] = dt
+                except Exception:
+                    pass    # 超时兜底: 已回来的结果照用
+            finally:
+                ex.shutdown(wait=False)
+            if times:
+                self._store_sort(key, self._rank(lines, times))
+        except Exception:
+            pass
+        finally:
+            ev = None
+            try:
+                with self._sort_lock:
+                    self._probing.discard(key)
+                    ev = self._probe_events.pop(key, None)
+            except Exception:
+                pass
+            if ev is not None:
+                ev.set()
+
+    def _order_lines(self, vid, lines):
+        """线路自动排序, 缓存按「线路集合」计 (速度是线/CDN 的属性):
+        - 缓存新鲜 (<30 分钟): 直接用缓存序返回不等探测; 满 25 分钟后
+          顺手后台刷新一趟, 本次仍用缓存序。
+        - 冷缓存 (进程内首次遇到这组线路): 启动后台探测, 仅启动者等
+          (封顶 2 秒); 等到用实测序, 超时先回静态序 (有过期缓存用过期
+          缓存序), 探测跑完更新缓存供下次用; 探测已在跑时后来者不等。
+        - 探测全挂回退静态序; 本方法绝不抛错, 不拖垮 detail。"""
+        if len(lines) <= 1:
+            return self._static_order(lines)
+        key = tuple(sorted(ln[2] for ln in lines))
+        ent = None
+        try:
+            with self._sort_lock:
+                ent = self._sort_cache.get(key)
+        except Exception:
+            ent = None
+        now = time.time()
+        if ent and now - ent[0] < 1800:
+            if now - ent[0] >= 1500:    # 快过期: 后台刷新, 本次不等
+                self._ensure_probe(key, lines)
+            return self._apply_order(lines, ent[1])
+        ev, started = self._ensure_probe(key, lines)
+        if started and ev is not None:
+            ev.wait(2.0)    # 只有冷缓存首开等探测, 封顶 2 秒
+            try:
+                with self._sort_lock:
+                    fresh = self._sort_cache.get(key)
+            except Exception:
+                fresh = None
+            if fresh:
+                return self._apply_order(lines, fresh[1])
+        if ent:    # 有过期缓存: 用过期序也比静态序贴合实测
+            return self._apply_order(lines, ent[1])
+        return self._static_order(lines)
 
     def detailContent(self, array):
         if not array:
@@ -458,7 +657,7 @@ class Spider(_BaseSpider):
                 eps.append('%s$%s@@%s' % (name, frm, token))
             if eps:
                 lines.append((order, show, frm, '#'.join(eps)))
-        lines.sort(key=lambda x: (_line_rank(x[1], x[2]), -x[0]))
+        lines = self._order_lines(str(v.get('vod_id', vid)), lines)
         vod = {
             'vod_id': str(v.get('vod_id', vid)),
             'vod_name': v.get('vod_name', ''),
@@ -481,13 +680,16 @@ class Spider(_BaseSpider):
             frm, token = str(id).split('@@', 1)
         except Exception:
             return {'parse': 0, 'url': ''}
-        try:
-            obj = self._api('/api.php/app/decode/url/', {
-                'url': token, 'vodFrom': frm, '_t': int(time.time() * 1000)})
-        except Exception:
-            return {'parse': 0, 'url': ''}
-        if obj.get('code') == 1 and obj.get('data'):
-            return {'parse': 0, 'url': str(obj['data']).strip(),
+        url = self._play_cache_get(str(id))    # 详情探测已预热的地址直接命中
+        if not url:
+            try:
+                url = self._decode(frm, token)
+            except Exception:
+                url = ''
+            if url:
+                self._play_cache_put(str(id), url)
+        if url:
+            return {'parse': 0, 'url': url,
                     'header': {'User-Agent': UA}}
         return {'parse': 0, 'url': ''}
 

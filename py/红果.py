@@ -1965,8 +1965,66 @@ def _decrypt_range_java(data, base, media_key, prep):
     return bytes(out)
 
 
+def _decrypt_range_bulk(data, base, media_key, prep):
+    import base64 as _b64l
+    cls = _java_env()
+    Cipher = cls['Cipher']
+    jdec = cls['dec']
+    jenc = cls['enc']
+
+    def to_jb(b):
+        return jdec.decode(_b64l.b64encode(b).decode('ascii'))
+
+    def to_py(jb):
+        return _b64l.b64decode(jenc.encodeToString(jb))
+
+    out = bytearray(data)
+    header = prep['header']
+    if base < len(header):
+        end = min(base + len(out), len(header))
+        out[0:end - base] = header[base:end]
+    samples = prep['samples']
+    end = base + len(out)
+    jobs = []
+    ctr = bytearray()
+    idx = 0
+    while idx < len(samples) and samples[idx]['end'] <= base:
+        idx += 1
+    while idx < len(samples):
+        smp = samples[idx]
+        if smp['start'] >= end:
+            break
+        c = max(base, smp['start'])
+        u = min(end, smp['end'])
+        if c < u:
+            l = c - smp['start']
+            blocks, rem = divmod(l, 16)
+            seg_len = u - c
+            nblocks = (rem + seg_len + 15) // 16
+            v = int.from_bytes(smp['iv'], 'big') + blocks
+            koff = len(ctr)
+            for _ in range(nblocks):
+                ctr += v.to_bytes(16, 'big')
+                v += 1
+            jobs.append((c, u, koff, rem, seg_len))
+        idx += 1
+    if jobs:
+        cipher = Cipher.getInstance('AES/ECB/NoPadding')
+        cipher.init(Cipher.ENCRYPT_MODE, cls['SecretKeySpec'](to_jb(media_key), 'AES'))
+        ks = to_py(cipher.doFinal(to_jb(bytes(ctr))))
+        for c, u, koff, rem, seg_len in jobs:
+            seg = bytes(out[c - base:u - base])
+            kseg = ks[koff + rem:koff + rem + seg_len]
+            out[c - base:u - base] = (int.from_bytes(seg, 'big') ^ int.from_bytes(kseg, 'big')).to_bytes(seg_len, 'big')
+    return bytes(out)
+
+
 def _decrypt_range(data, base, media_key, prep):
     if media_key:
+        try:
+            return _decrypt_range_bulk(data, base, media_key, prep)
+        except Exception:
+            pass
         try:
             return _decrypt_range_java(data, base, media_key, prep)
         except Exception:

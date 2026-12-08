@@ -2191,7 +2191,77 @@ import time as _time
 import base64 as _b64
 
 _PROBE = {'lines': ['⏳ 探针运行中'], 'done': False}
-_PROBE_VER = 'v8 Java双路解密'
+_PROBE_VER = 'v9 实播模拟'
+
+
+_JAVA_STATE = {'err': ''}
+
+
+def _java_env2():
+    from java import jclass
+    cls = {
+        'Cipher': jclass('javax.crypto.Cipher'),
+        'SecretKeySpec': jclass('javax.crypto.spec.SecretKeySpec'),
+        'IvParameterSpec': jclass('javax.crypto.spec.IvParameterSpec'),
+        'B64': jclass('java.util.Base64'),
+    }
+    cls['dec'] = cls['B64'].getDecoder()
+    cls['enc'] = cls['B64'].getEncoder()
+    return cls
+
+
+def _decrypt_range_java_body(data, base, media_key, prep):
+    cls = _java_env2()
+    Cipher = cls['Cipher']
+    jdec = cls['dec']
+    jenc = cls['enc']
+
+    def to_jb(b):
+        return jdec.decode(_b64.b64encode(b).decode('ascii'))
+
+    def to_py(jb):
+        return _b64.b64decode(jenc.encodeToString(jb))
+
+    out = bytearray(data)
+    header = prep['header']
+    if base < len(header):
+        end = min(base + len(out), len(header))
+        out[0:end - base] = header[base:end]
+    ks = cls['SecretKeySpec'](to_jb(media_key), 'AES')
+    cipher = Cipher.getInstance('AES/CTR/NoPadding')
+    samples = prep['samples']
+    end = base + len(out)
+    idx = 0
+    while idx < len(samples) and samples[idx]['end'] <= base:
+        idx += 1
+    while idx < len(samples):
+        smp = samples[idx]
+        if smp['start'] >= end:
+            break
+        c = max(base, smp['start'])
+        u = min(end, smp['end'])
+        if c < u:
+            l = c - smp['start']
+            blocks, rem = divmod(l, 16)
+            iv = (int.from_bytes(smp['iv'], 'big') + blocks).to_bytes(16, 'big')
+            seg = bytes(out[c - base:u - base])
+            cipher.init(Cipher.DECRYPT_MODE, ks, cls['IvParameterSpec'](to_jb(iv)))
+            dec = to_py(cipher.doFinal(to_jb(bytes(rem) + seg)))
+            out[c - base:u - base] = dec[rem:]
+        idx += 1
+    return bytes(out)
+
+
+def _v4_dispatcher(data, base, media_key, prep):
+    if media_key:
+        try:
+            return _decrypt_range_java_body(data, base, media_key, prep)
+        except Exception as e:
+            _JAVA_STATE['err'] = '%s: %s' % (type(e).__name__, str(e)[:60])
+    return _PY_DECRYPT_REF[0](data, base, media_key, prep)
+
+
+_PY_DECRYPT_REF = [None]
 
 
 def _iv_add(iv, n):
@@ -2372,6 +2442,37 @@ def _probe_run():
                 log(False, 'Java整段 无结果')
         except Exception as e:
             log(False, 'Java整段 ' + repr(e)[:26])
+        try:
+            import urllib.request as _rq
+            _PY_DECRYPT_REF[0] = _decrypt_range
+            _g = globals()
+            _orig = _g['_decrypt_range']
+            with _PROXY_LOCK:
+                _PREP_CACHE.clear()
+                _CHUNK_CACHE.clear()
+            port = _ensure_server()
+            purl = 'http://127.0.0.1:%d/play?u=%s&k=%s' % (
+                port, urllib.parse.quote(url, safe=''), urllib.parse.quote(key, safe=''))
+            _g['_decrypt_range'] = _v4_dispatcher
+            try:
+                t0 = _time.time()
+                req = _rq.Request(purl, headers={'Range': 'bytes=0-524287'})
+                resp = _rq.urlopen(req, timeout=150)
+                got = len(resp.read())
+                log(got > 0, '实播首包 %.1fs %dK' % (_time.time() - t0, got // 1024))
+                t0 = _time.time()
+                req = _rq.Request(purl, headers={'Range': 'bytes=1048576-1572863'})
+                resp = _rq.urlopen(req, timeout=150)
+                got = len(resp.read())
+                log(got > 0, '实播次块 %.1fs %dK' % (_time.time() - t0, got // 1024))
+            finally:
+                _g['_decrypt_range'] = _orig
+            if _JAVA_STATE['err']:
+                log(False, 'Java回退 ' + _JAVA_STATE['err'][:24])
+            else:
+                log(True, 'Java状态 正常')
+        except Exception as e:
+            log(False, '实播模拟 ' + repr(e)[:26])
     finally:
         _PROBE['done'] = True
         if out:

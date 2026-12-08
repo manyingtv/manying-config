@@ -119,7 +119,7 @@
       "changeable": 0
     },
     {
-      "key": "森林影视",
+      "key": "Senlin",
       "name": "森林影视",
       "type": 3,
       "api": "./py/森林影视.py",

@@ -2382,8 +2382,9 @@ def _probe_run():
         ep = eps[0].split('$')[-1]
         url = key = ''
         try:
+            t0 = _time.time()
             url, key = _fetch_video_url(ep)
-            log(bool(url), '取流 ' + ('有地址' if url else '空'))
+            log(bool(url), '取址 %.1fs %s' % (_time.time() - t0, '有地址' if url else '空'))
             log(bool(key), '钥匙 %d字节' % (len(key) // 2 if key else 0))
         except Exception as e:
             log(False, '取流 ' + repr(e)[:30])

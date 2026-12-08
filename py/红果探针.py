@@ -2191,7 +2191,7 @@ import time as _time
 import base64 as _b64
 
 _PROBE = {'lines': ['⏳ 探针运行中'], 'done': False}
-_PROBE_VER = 'v7 Java全段解密'
+_PROBE_VER = 'v8 Java双路解密'
 
 
 def _iv_add(iv, n):
@@ -2228,11 +2228,54 @@ def _java_decrypt_chunk(kb, raw, start, prep):
         seg_len = hi - lo
         blocks, rem = divmod(l, 16)
         iv = _iv_add(s['iv'], blocks) if blocks else s['iv']
-        piece = bytes(out[lo - start - rem:hi - start])
+        piece = bytes(rem) + bytes(raw[lo - start:hi - start])
         cipher.init(Cipher.DECRYPT_MODE, ks, IvParameterSpec(to_jb(bytes(iv))))
         dec = to_py(cipher.doFinal(to_jb(piece)))
         out[lo - start:hi - start] = dec[rem:rem + seg_len]
     return bytes(out)
+
+
+def _java_decrypt_whole(kb, raw, start, prep):
+    from java import jclass
+    Cipher = jclass('javax.crypto.Cipher')
+    SecretKeySpec = jclass('javax.crypto.spec.SecretKeySpec')
+    IvParameterSpec = jclass('javax.crypto.spec.IvParameterSpec')
+    B64 = jclass('java.util.Base64')
+    jdec = B64.getDecoder()
+    jenc = B64.getEncoder()
+
+    def to_jb(b):
+        return jdec.decode(_b64.b64encode(b).decode('ascii'))
+
+    def to_py(jb):
+        return _b64.b64decode(jenc.encodeToString(jb))
+
+    s0 = None
+    for s in prep['samples']:
+        if s['end'] > start:
+            s0 = s
+            break
+    if s0 is None:
+        return None
+    l0 = start - s0['start']
+    blocks0, rem0 = divmod(l0, 16)
+    iv0 = _iv_add(s0['iv'], blocks0) if blocks0 else s0['iv']
+    ks = SecretKeySpec(to_jb(kb), 'AES')
+    cipher = Cipher.getInstance('AES/CTR/NoPadding')
+    cipher.init(Cipher.DECRYPT_MODE, ks, IvParameterSpec(to_jb(bytes(iv0))))
+    dec = to_py(cipher.doFinal(to_jb(bytes(rem0) + raw)))
+    return dec[rem0:]
+
+
+def _diffstat(a, b):
+    n = 0
+    first = -1
+    for i in range(min(len(a), len(b))):
+        if a[i] != b[i]:
+            n += 1
+            if first < 0:
+                first = i
+    return n, first
 
 
 def _probe_run():
@@ -2307,10 +2350,28 @@ def _probe_run():
             t0 = _time.time()
             jout = _java_decrypt_chunk(kb, raw, start, prep)
             dt = _time.time() - t0
-            same = dec is not None and jout == dec
-            log(same, 'Java全段 %.1fs %s' % (dt, '一致' if same else '不一致'))
+            if dec is not None and jout == dec:
+                log(True, 'Java逐样 %.1fs 一致' % dt)
+            elif dec is not None:
+                n, first = _diffstat(jout, dec)
+                log(False, 'Java逐样 %.1fs 差%d@%d' % (dt, n, first))
+            else:
+                log(False, 'Java逐样 无对照')
         except Exception as e:
-            log(False, 'Java全段 ' + repr(e)[:26])
+            log(False, 'Java逐样 ' + repr(e)[:26])
+        try:
+            t0 = _time.time()
+            wout = _java_decrypt_whole(kb, raw, start, prep)
+            dt = _time.time() - t0
+            if wout is not None and dec is not None and wout == dec:
+                log(True, 'Java整段 %.1fs 一致' % dt)
+            elif wout is not None and dec is not None:
+                n, first = _diffstat(wout, dec)
+                log(False, 'Java整段 %.1fs 差%d@%d' % (dt, n, first))
+            else:
+                log(False, 'Java整段 无结果')
+        except Exception as e:
+            log(False, 'Java整段 ' + repr(e)[:26])
     finally:
         _PROBE['done'] = True
         if out:

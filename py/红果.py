@@ -1889,7 +1889,78 @@ def _build_header(t, key):
     return bytes(a), samples
 
 
+_JAVA = {}
+
+
+def _java_env():
+    if 'cls' in _JAVA:
+        return _JAVA['cls']
+    from java import jclass
+    cls = {
+        'Cipher': jclass('javax.crypto.Cipher'),
+        'SecretKeySpec': jclass('javax.crypto.spec.SecretKeySpec'),
+        'IvParameterSpec': jclass('javax.crypto.spec.IvParameterSpec'),
+        'B64': jclass('java.util.Base64'),
+    }
+    cls['dec'] = cls['B64'].getDecoder()
+    cls['enc'] = cls['B64'].getEncoder()
+    _JAVA['cls'] = cls
+    return cls
+
+
+def _decrypt_range_java(data, base, media_key, prep):
+    import base64 as _b64l
+    cls = _java_env()
+    Cipher = cls['Cipher']
+    jdec = cls['dec']
+    jenc = cls['enc']
+
+    def to_jb(b):
+        return jdec.decode(_b64l.b64encode(b).decode('ascii'))
+
+    def to_py(jb):
+        return _b64l.b64decode(jenc.encodeToString(jb))
+
+    out = bytearray(data)
+    header = prep['header']
+    if base < len(header):
+        end = min(base + len(out), len(header))
+        out[0:end - base] = header[base:end]
+    ks = cls['SecretKeySpec'](to_jb(media_key), 'AES')
+    cipher = Cipher.getInstance('AES/CTR/NoPadding')
+    samples = prep['samples']
+    end = base + len(out)
+    idx = 0
+    while idx < len(samples) and samples[idx]['end'] <= base:
+        idx += 1
+    while idx < len(samples):
+        smp = samples[idx]
+        if smp['start'] >= end:
+            break
+        c = max(base, smp['start'])
+        u = min(end, smp['end'])
+        if c < u:
+            l = c - smp['start']
+            blocks, rem = divmod(l, 16)
+            iv = (int.from_bytes(smp['iv'], 'big') + blocks).to_bytes(16, 'big')
+            seg = bytes(out[c - base:u - base])
+            cipher.init(Cipher.DECRYPT_MODE, ks, cls['IvParameterSpec'](to_jb(iv)))
+            dec = to_py(cipher.doFinal(to_jb(bytes(rem) + seg)))
+            out[c - base:u - base] = dec[rem:]
+        idx += 1
+    return bytes(out)
+
+
 def _decrypt_range(data, base, media_key, prep):
+    if media_key:
+        try:
+            return _decrypt_range_java(data, base, media_key, prep)
+        except Exception:
+            pass
+    return _decrypt_range_py(data, base, media_key, prep)
+
+
+def _decrypt_range_py(data, base, media_key, prep):
     out = bytearray(data)
     header = prep['header']
     if base < len(header):

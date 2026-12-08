@@ -119,6 +119,15 @@
       "changeable": 0
     },
     {
+      "key": "森林影视",
+      "name": "森林影视",
+      "type": 3,
+      "api": "./py/森林影视.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "name": "🌍┃橘汁┃4K",
       "key": "AppPtbJuzhi",
       "type": 3,

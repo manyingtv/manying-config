@@ -2191,7 +2191,12 @@ import time as _time
 import base64 as _b64
 
 _PROBE = {'lines': ['⏳ 探针运行中'], 'done': False}
-_PROBE_VER = 'v6 Java全段解密'
+_PROBE_VER = 'v7 Java全段解密'
+
+
+def _iv_add(iv, n):
+    v = int.from_bytes(iv, 'big') + n
+    return v.to_bytes(16, 'big')
 
 
 def _java_decrypt_chunk(kb, raw, start, prep):

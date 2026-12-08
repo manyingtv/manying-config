@@ -2191,7 +2191,62 @@ import time as _time
 import base64 as _b64
 
 _PROBE = {'lines': ['⏳ 探针运行中'], 'done': False}
-_PROBE_VER = 'v9 实播模拟'
+_PROBE_VER = 'v10 批量密钥流'
+
+
+def _decrypt_range_bulk(data, base, media_key, prep):
+    from java import jclass
+    Cipher = jclass('javax.crypto.Cipher')
+    SecretKeySpec = jclass('javax.crypto.spec.SecretKeySpec')
+    B64 = jclass('java.util.Base64')
+    jdec = B64.getDecoder()
+    jenc = B64.getEncoder()
+
+    def to_jb(b):
+        return jdec.decode(_b64.b64encode(b).decode('ascii'))
+
+    def to_py(jb):
+        return _b64.b64decode(jenc.encodeToString(jb))
+
+    out = bytearray(data)
+    header = prep['header']
+    if base < len(header):
+        end = min(base + len(out), len(header))
+        out[0:end - base] = header[base:end]
+    samples = prep['samples']
+    end = base + len(out)
+    jobs = []
+    ctr = bytearray()
+    idx = 0
+    while idx < len(samples) and samples[idx]['end'] <= base:
+        idx += 1
+    while idx < len(samples):
+        smp = samples[idx]
+        if smp['start'] >= end:
+            break
+        c = max(base, smp['start'])
+        u = min(end, smp['end'])
+        if c < u:
+            l = c - smp['start']
+            blocks, rem = divmod(l, 16)
+            seg_len = u - c
+            nblocks = (rem + seg_len + 15) // 16
+            v = int.from_bytes(smp['iv'], 'big') + blocks
+            koff = len(ctr)
+            for _ in range(nblocks):
+                ctr += v.to_bytes(16, 'big')
+                v += 1
+            jobs.append((c, u, koff, rem, seg_len))
+        idx += 1
+    if jobs:
+        cipher = Cipher.getInstance('AES/ECB/NoPadding')
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(to_jb(media_key), 'AES'))
+        ks = to_py(cipher.doFinal(to_jb(bytes(ctr))))
+        for c, u, koff, rem, seg_len in jobs:
+            seg = bytes(out[c - base:u - base])
+            kseg = ks[koff + rem:koff + rem + seg_len]
+            out[c - base:u - base] = (int.from_bytes(seg, 'big') ^ int.from_bytes(kseg, 'big')).to_bytes(seg_len, 'big')
+    return bytes(out)
 
 
 _JAVA_STATE = {'err': ''}
@@ -2430,6 +2485,19 @@ def _probe_run():
                 log(False, 'Java逐样 无对照')
         except Exception as e:
             log(False, 'Java逐样 ' + repr(e)[:26])
+        try:
+            t0 = _time.time()
+            bout = _decrypt_range_bulk(raw, start, kb, prep)
+            dt = _time.time() - t0
+            if dec is not None and bout == dec:
+                log(True, '批量解 %.1fs 一致' % dt)
+            elif dec is not None:
+                n, first = _diffstat(bout, dec)
+                log(False, '批量解 %.1fs 差%d@%d' % (dt, n, first))
+            else:
+                log(False, '批量解 无对照')
+        except Exception as e:
+            log(False, '批量解 ' + repr(e)[:26])
         try:
             t0 = _time.time()
             wout = _java_decrypt_whole(kb, raw, start, prep)

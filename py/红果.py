@@ -2177,6 +2177,32 @@ def _range_fetch(url, start, end):
     return bytes(got), total
 
 
+_URL_CACHE = {}
+_URL_TTL = 1200
+
+
+def _fetch_video_url_cached(ep):
+    now = time.time()
+    hit = _URL_CACHE.get(ep)
+    if hit and now - hit[0] < _URL_TTL:
+        return hit[1], hit[2]
+    url, key = _fetch_video_url(ep)
+    if url:
+        if len(_URL_CACHE) > 64:
+            _URL_CACHE.clear()
+        _URL_CACHE[ep] = (now, url, key)
+    return url, key
+
+
+def _warm_episode(ep):
+    try:
+        url, key = _fetch_video_url_cached(ep)
+        if url and key:
+            _get_prep(url, bytes.fromhex(key))
+    except Exception:
+        pass
+
+
 _PREP_BUILDING = {}
 
 
@@ -2414,10 +2440,19 @@ class Spider(_BaseSpider):
         vod = _cache_get('detail:' + sid)
         if vod is None:
             vod = _cache_put('detail:' + sid, _detail_vod(sid))
+        try:
+            froms = (vod.get('vod_play_url') or '').split('$$$')
+            eps = froms[0].split('#') if froms else []
+            if eps:
+                ep0 = eps[0].split('$')[-1]
+                if ep0:
+                    threading.Thread(target=_warm_episode, args=(ep0,), daemon=True).start()
+        except Exception:
+            pass
         return {'list': [vod]}
 
     def playerContent(self, flag, id, vipFlags):
-        main_url, key = _fetch_video_url(str(id))
+        main_url, key = _fetch_video_url_cached(str(id))
         if not key:
             return {'parse': 0, 'url': main_url, 'header': {}}
         try:

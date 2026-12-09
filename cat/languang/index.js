@@ -371,8 +371,9 @@ ${o.name}`;i.has(a)||(i.add(a),s.push({vod_id:o.gid||o.group||Os,vod_name:o.name
         <style>
           html,body{margin:0;padding:0;background:#fff}
           /* \u4E09\u7AEF\u54CD\u5E94\u5F0F: \u6846\u67B6\u81EA\u5E26\u914D\u7F6E\u9875\u539F\u672C\u6309\u56FA\u5B9A\u684C\u9762\u5BBD\u5EA6\u6392\u7248\u3002
-             \u901A\u7528\u5C42\u53EA\u505A\u4E0D\u6EA2\u51FA\u7684\u6536\u53E3(\u5BB9\u5668\u5C45\u4E2D\u9650\u5BBD\u3001\u8868\u683C\u81EA\u5E26\u6A2A\u6ED1\u533A\u3001\u63A7\u4EF6\u4E0D\u8D85\u5BBD);
-             \u5927\u5C0F\u5C4F\u5DEE\u5F02\u5168\u90E8\u8D70\u5A92\u4F53\u67E5\u8BE2\u65AD\u70B9, \u4E0D\u5199\u6B7B\u4EFB\u4F55\u4E00\u7AEF\u7684\u50CF\u7D20\u5BBD\u3002 */
+             \u901A\u7528\u5C42\u53EA\u505A\u4E0D\u6EA2\u51FA\u7684\u6536\u53E3(\u5BB9\u5668\u5C45\u4E2D\u9650\u5BBD\u3001\u8868\u683C\u8DDF\u5C4F\u5BBD\u8D70\u3001\u63A7\u4EF6\u4E0D\u8D85\u5BBD);
+             \u5927\u5C0F\u5C4F\u5DEE\u5F02\u5168\u90E8\u8D70\u5A92\u4F53\u67E5\u8BE2\u65AD\u70B9, \u4E0D\u5199\u6B7B\u4EFB\u4F55\u4E00\u7AEF\u7684\u50CF\u7D20\u5BBD\u3002
+             \u6CE8\u610F: \u8868\u683C\u4E0D\u8BB8\u518D\u5B9A min-width \u4E0B\u9650, \u5426\u5219\u624B\u673A\u4E0A\u7AD9\u540D\u5217\u5728\u3001\u5F00\u5173\u548C\u64CD\u4F5C\u5217\u88AB\u63A8\u51FA\u5C4F\u5916\u3002 */
           html,body{overflow-x:hidden}
           #app{width:100%;max-width:100vw}
           .container{width:100%!important;height:auto!important;min-height:100vh;box-sizing:border-box;padding:16px}
@@ -385,7 +386,7 @@ ${o.name}`;i.has(a)||(i.add(a),s.push({vod_id:o.gid||o.group||Os,vod_name:o.name
           @media (max-width:1199px){
             .ant-card{max-width:880px}
           }
-          /* \u5C0F\u5C4F(\u624B\u673A): \u6D41\u5F0F\u5168\u5BBD, \u5B57\u53F7\u8FB9\u8DDD\u6536\u7D27, \u8868\u683C\u5728\u5BB9\u5668\u5185\u6A2A\u6ED1, \u6807\u7B7E\u4E0D\u6362\u884C, \u6805\u683C\u5806\u53E0 */
+          /* \u5C0F\u5C4F(\u624B\u673A): \u6D41\u5F0F\u5168\u5BBD, \u5B57\u53F7\u8FB9\u8DDD\u6536\u7D27, \u8868\u683C\u8DDF\u5C4F\u5BBD\u8D70\u4E0D\u6A2A\u6ED1, \u6807\u7B7E\u4E0D\u6362\u884C, \u6805\u683C\u5806\u53E0 */
           @media (max-width:767px){
             .container{padding:0;align-items:flex-start!important}
             .ant-card{max-width:100%}
@@ -393,7 +394,7 @@ ${o.name}`;i.has(a)||(i.add(a),s.push({vod_id:o.gid||o.group||Os,vod_name:o.name
             .ant-card-head{padding:0 12px!important}
             .ant-tabs-tab{padding:8px 10px!important}
             .ant-tabs-nav-list{flex-wrap:nowrap!important}
-            .ant-table{min-width:520px;font-size:13px}
+            .ant-table{min-width:0;font-size:13px}
             .ant-col{flex:0 0 100%!important;max-width:100%!important;margin-left:0!important}
             .ant-form-item{margin-bottom:12px}
           }

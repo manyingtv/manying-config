@@ -20,6 +20,15 @@
       "changeable": 0
     },
     {
+      "key": "Gulu",
+      "name": "咕噜app",
+      "type": 3,
+      "api": "./py/咕噜.py",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "key": "Wangwang",
       "name": "旺旺",
       "type": 3,

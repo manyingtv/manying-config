@@ -119,6 +119,15 @@
       "changeable": 0
     },
     {
+      "key": "Beidou",
+      "name": "北斗",
+      "type": 3,
+      "api": "./py/北斗.py",
+      "searchable": 0,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "name": "🌍┃橘汁┃4K",
       "key": "AppPtbJuzhi",
       "type": 3,

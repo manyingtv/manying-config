@@ -1,0 +1,715 @@
+# -*- coding: utf-8 -*-
+"""
+@header({
+  searchable: 1,
+  filterable: 1,
+  quickSearch: 1,
+  title: '瓜子',
+  lang: 'hipy',
+})
+================================================================================
+瓜子 — 纯 Python / 标准库, hipy 字典返回。1 个站、2 条线
+「瓜子APP$$$瓜子网页」, APP 在前、网页在后。
+
+APP 线: 单域名 https://sdapi.wjwyms.com, /guazi/app-auth-v2, AES-128-CBC +
+RSA 信封 + MD5 签名, 设备 signUp/signIn/refresh, token 内存存 30 分钟,
+版本 3.0.6.4, 播放出 vd.wmvbo.com 的 decrypt m3u8。注意: 这套 app 协议与
+2026-12-09 撤掉的旧版同族, 云端跑通不等于手机能播, 以电视/手机实测为准。
+网页线: https://haiwaiapi.1fc8ab0.com/Pc/*, JSON, 浏览器 UA +
+Origin https://gz360.tv, 无鉴权无加密, 播放出 wjm.eny7kg.com 的
+decrypt m3u8, 是无设备绑定的兜底。
+AES 与 RSA 均为纯 Python 实现(无第三方库), 密钥只在内存里用, 不落盘。
+每步请求带超时, 失败即返回已有结果, 不无限等待。
+================================================================================
+"""
+
+# ---------------------------------------------------------------------------
+# 域名表 (改域名只改这里)
+# ---------------------------------------------------------------------------
+WEB_HOST = 'https://haiwaiapi.1fc8ab0.com/Pc'
+WEB_ORIGIN = 'https://gz360.tv'
+APP_HOST = 'https://sdapi.wjwyms.com'
+
+import base64
+import concurrent.futures
+import gzip
+import hashlib
+import json
+import os
+import random
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+try:
+    from base.spider import Spider as _BaseSpider
+except Exception:  # 本地测试 / 壳注入方式不同时兜底
+    class _BaseSpider(object):
+        pass
+
+
+APP_AUTH_PATH = '/guazi/app-auth-v2'
+TOKEN_TTL = 1800
+PAGE_SIZE = 20
+SIGN_SALT = '*&zvdvdvddbfikkkumtmdwqppp?|4Y!s!2br'
+_TIMEOUT_WEB = 10
+_TIMEOUT_APP = 10
+
+_RSA_PRIV_N = int('7ba84aad62e2d734268d34f5a336c4e1074578918dc6e6f195de86ac51b18a6c5f32c301e81a49869713a2e02acb0005a6988a7ad50105b5f062c614d7036beb8f175663e608c0b2e2b63cbdd9621676cc523d3ce8353a67efe85c1756537fdbd46d0337713dc142d14b070a653df08ff702235bec0a6de08f64794aa900f58d', 16)
+_RSA_PRIV_D = int('247fb80b1574ff305570b881087bd200d9b497b1deb726d387f8f6a74635b135eba3800bc006824d47aa7418d688b4a8f653700c7172abccd7f74fa03716bb73912a71657d1669555ebf1585f073719a359d778d757153eed436c9a87fa1db5d731faf44c48625dd6dff99396c377dc00bd87480db94c020fb088a299e4a71d', 16)
+_RSA_PUB_N = int('d4339fbfcbcb0fb1691dd7f4504bae17db9f44530c455c51391e503ae4caabc673ecd09aa8491a23483cb9421c2f44e95a0fa4f04501ca318d8e019e929d079426c0a14c414847da94930aecdff31550cc63b2fe894ba39efe3b9c9722464e05660e1079e4469f5ec0f44906158ff4175ecc51e9ec11e44da42f9db20000f8c9', 16)
+_RSA_PUB_E = 65537
+
+APP_HEADERS = {
+    'User-Agent': 'okhttp/3.12.0',
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'Cache-Control': 'no-cache',
+    'Referer': APP_HOST,
+    'code': 'GZ0313',
+    'lang': 'zh_cn',
+    'Version': '2610029',
+    'PackageName': 'com.j4e93118ac.a7852b1227.zcb468d62120261202',
+    'Ver': '3.0.6.4',
+    'api-ver': '3.0.6.4',
+}
+PLAY_HEADERS_APP = {'User-Agent': 'Lavf/57.83.100'}
+WEB_HEADERS = {
+    'User-Agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                  '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'),
+    'Referer': WEB_ORIGIN + '/',
+}
+PLAY_HEADERS_WEB = dict(WEB_HEADERS)
+
+# 模块级 APP 认证状态 (与旧版同族: 设备号 + token, 只存内存)
+_APP_STATE = {'version': 2, 'deviceKey': '', 'oldKey': '',
+              'token': '', 'updatedAt': 0, 'registered': False}
+
+_SBOX = (
+    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
+    0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
+    0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
+    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
+    0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
+    0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
+    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
+    0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
+    0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
+    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
+    0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
+    0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
+    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+    0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
+    0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
+    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
+)
+_INV_SBOX = [0] * 256
+for _i, _v in enumerate(_SBOX):
+    _INV_SBOX[_v] = _i
+_RCON = (0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36)
+
+
+def _gmul(a, b):
+    r = 0
+    while b:
+        if b & 1:
+            r ^= a
+        a = ((a << 1) ^ 0x11b) & 0xff if a & 0x80 else (a << 1) & 0xff
+        b >>= 1
+    return r
+
+
+def _aes_round_keys(key):
+    w = list(key)
+    i = 4
+    while len(w) < 176:
+        t = w[-4:]
+        if i % 4 == 0:
+            t = [_SBOX[t[1]] ^ _RCON[i // 4 - 1], _SBOX[t[2]], _SBOX[t[3]], _SBOX[t[0]]]
+        for x in t:
+            w.append(w[-16] ^ x)
+        i += 1
+    return w
+
+
+def _aes_encrypt_block(rk, block):
+    s = [block[i] ^ rk[i] for i in range(16)]
+    for rnd in range(1, 10):
+        s = [_SBOX[b] for b in s]
+        s = [s[(i % 4) + 4 * ((i // 4 + i % 4) % 4)] for i in range(16)]
+        ns = [0] * 16
+        for c in range(4):
+            a0, a1, a2, a3 = s[4 * c], s[4 * c + 1], s[4 * c + 2], s[4 * c + 3]
+            ns[4 * c] = _gmul(a0, 2) ^ _gmul(a1, 3) ^ a2 ^ a3
+            ns[4 * c + 1] = a0 ^ _gmul(a1, 2) ^ _gmul(a2, 3) ^ a3
+            ns[4 * c + 2] = a0 ^ a1 ^ _gmul(a2, 2) ^ _gmul(a3, 3)
+            ns[4 * c + 3] = _gmul(a0, 3) ^ a1 ^ a2 ^ _gmul(a3, 2)
+        s = [ns[i] ^ rk[16 * rnd + i] for i in range(16)]
+    s = [_SBOX[b] for b in s]
+    s = [s[(i % 4) + 4 * ((i // 4 + i % 4) % 4)] for i in range(16)]
+    return bytes(s[i] ^ rk[160 + i] for i in range(16))
+
+
+def _aes_decrypt_block(rk, block):
+    s = [block[i] ^ rk[160 + i] for i in range(16)]
+    for rnd in range(9, 0, -1):
+        s = [s[(i % 4) + 4 * ((i // 4 - i % 4) % 4)] for i in range(16)]
+        s = [_INV_SBOX[b] for b in s]
+        s = [s[i] ^ rk[16 * rnd + i] for i in range(16)]
+        ns = [0] * 16
+        for c in range(4):
+            a0, a1, a2, a3 = s[4 * c], s[4 * c + 1], s[4 * c + 2], s[4 * c + 3]
+            ns[4 * c] = _gmul(a0, 14) ^ _gmul(a1, 11) ^ _gmul(a2, 13) ^ _gmul(a3, 9)
+            ns[4 * c + 1] = _gmul(a0, 9) ^ _gmul(a1, 14) ^ _gmul(a2, 11) ^ _gmul(a3, 13)
+            ns[4 * c + 2] = _gmul(a0, 13) ^ _gmul(a1, 9) ^ _gmul(a2, 14) ^ _gmul(a3, 11)
+            ns[4 * c + 3] = _gmul(a0, 11) ^ _gmul(a1, 13) ^ _gmul(a2, 9) ^ _gmul(a3, 14)
+        s = ns
+    s = [s[(i % 4) + 4 * ((i // 4 - i % 4) % 4)] for i in range(16)]
+    s = [_INV_SBOX[b] for b in s]
+    return bytes(s[i] ^ rk[i] for i in range(16))
+
+
+def _aes_cbc_encrypt(key, iv, data, pad=True):
+    rk = _aes_round_keys(key)
+    if pad:
+        p = 16 - (len(data) % 16)
+        data = data + bytes([p]) * p
+    out = bytearray()
+    prev = bytes(iv)
+    for off in range(0, len(data), 16):
+        blk = bytes(data[off + i] ^ prev[i] for i in range(16))
+        enc = _aes_encrypt_block(rk, blk)
+        out += enc
+        prev = enc
+    return bytes(out)
+
+
+def _aes_cbc_decrypt(key, iv, data, unpad=True):
+    rk = _aes_round_keys(key)
+    out = bytearray()
+    prev = bytes(iv)
+    for off in range(0, len(data), 16):
+        blk = bytes(data[off:off + 16])
+        dec = _aes_decrypt_block(rk, blk)
+        out += bytes(dec[i] ^ prev[i] for i in range(16))
+        prev = blk
+    if unpad and out:
+        p = out[-1]
+        if 1 <= p <= 16 and bytes(out[-p:]) == bytes([p]) * p:
+            del out[-p:]
+    return bytes(out)
+
+
+
+def _s(v):
+    return '' if v is None else str(v).strip()
+
+
+def _page_no(v):
+    try:
+        n = int(v)
+        return n if n > 0 else 1
+    except Exception:
+        return 1
+
+
+def _valid_url(v):
+    try:
+        u = urllib.parse.urlparse(_s(v))
+        return u.geturl() if u.scheme in ('http', 'https') and u.netloc else ''
+    except Exception:
+        return ''
+
+
+# ---------------------------------------------------------------------------
+# RSA (纯 Python, pow 大数运算)
+# ---------------------------------------------------------------------------
+def _rsa_public_encrypt(data):
+    n, e = _RSA_PUB_N, _RSA_PUB_E
+    k = (n.bit_length() + 7) // 8
+    if len(data) > k - 11:
+        raise ValueError('RSA 明文过长')
+    pad_len = k - len(data) - 3
+    pad = bytearray()
+    while len(pad) < pad_len:
+        b = os.urandom(1)
+        if b != b'\x00':
+            pad += b
+    block = b'\x00\x02' + bytes(pad) + b'\x00' + data
+    return pow(int.from_bytes(block, 'big'), e, n).to_bytes(k, 'big')
+
+
+def _rsa_private_decrypt(data):
+    n, d = _RSA_PRIV_N, _RSA_PRIV_D
+    k = (n.bit_length() + 7) // 8
+    out = bytearray()
+    for off in range(0, len(data), k):
+        chunk = data[off:off + k]
+        m = pow(int.from_bytes(chunk, 'big'), d, n).to_bytes(k, 'big')
+        if m[0] != 0 or m[1] != 2:
+            raise ValueError('RSA 填充无效')
+        zero = m.find(b'\x00', 2)
+        if zero < 10:
+            raise ValueError('RSA 填充无效')
+        out += m[zero + 1:]
+    return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# APP 线加解密
+# ---------------------------------------------------------------------------
+def _app_decrypt_response(data):
+    session = json.loads(_rsa_private_decrypt(
+        base64.b64decode(data['keys'])).decode('utf-8'))
+    key = session['key'].encode('utf-8')
+    iv = session['iv'].encode('utf-8')
+    raw = data['response_key']
+    enc = bytes.fromhex(raw) if re.match(r'^[0-9a-f]+$', raw, re.I) else base64.b64decode(raw)
+    return json.loads(_aes_cbc_decrypt(key, iv, enc).decode('utf-8'))
+
+
+def _app_form(body, token):
+    session_key = os.urandom(8).hex()
+    session_iv = os.urandom(8).hex()
+    request_key = _aes_cbc_encrypt(
+        session_key.encode('utf-8'), session_iv.encode('utf-8'),
+        json.dumps(body, ensure_ascii=False).encode('utf-8')).hex().upper()
+    keys = base64.b64encode(_rsa_public_encrypt(
+        json.dumps({'key': session_key, 'iv': session_iv},
+                   ensure_ascii=False).encode('utf-8'))).decode('ascii')
+    t = str(int(time.time()))
+    sign_str = ('token_id=,token=%s,phone_type=1,request_key=%s,app_id=1,'
+                'time=%s,keys=%s%s' % (token, request_key, t, keys, SIGN_SALT))
+    signature = hashlib.md5(sign_str.encode('utf-8')).hexdigest().upper()
+    return urllib.parse.urlencode({
+        'token': token, 'token_id': '', 'phone_type': '1', 'time': t,
+        'phone_model': 'xiaomi-mi6', 'keys': keys, 'request_key': request_key,
+        'signature': signature, 'app_id': '1', 'ad_version': '1'})
+
+
+def _read_body(resp):
+    raw = resp.read()
+    if resp.headers.get('Content-Encoding') == 'gzip':
+        raw = gzip.decompress(raw)
+    return raw
+
+
+def _http_post_json(url, body, headers, timeout):
+    data = json.dumps(body, ensure_ascii=False).encode('utf-8')
+    headers = dict(headers)
+    headers['Accept-Encoding'] = 'gzip, deflate'
+    req = urllib.request.Request(url, data=data, headers=headers, method='POST')
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(_read_body(resp).decode('utf-8', 'ignore'))
+
+
+def _http_post_form(url, form, headers, timeout):
+    headers = dict(headers)
+    headers['Accept-Encoding'] = 'gzip, deflate'
+    req = urllib.request.Request(url, data=form.encode('utf-8'), headers=headers, method='POST')
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(_read_body(resp).decode('utf-8', 'ignore'))
+
+
+class Spider(_BaseSpider):
+
+    def __init__(self):
+        self._home_cache = None
+        self._home_cache_ts = 0
+
+    # ------------------------------------------------------------------
+    # 网页线
+    # ------------------------------------------------------------------
+    def _web(self, path, body=None):
+        last = None
+        for attempt in range(5):
+            try:
+                headers = dict(WEB_HEADERS)
+                headers['Origin'] = WEB_ORIGIN
+                headers['Content-Type'] = 'application/json'
+                data = _http_post_json(WEB_HOST + path, body or {}, headers, _TIMEOUT_WEB)
+                if int(data.get('code') or 0) != 200 or not isinstance(data.get('data'), dict):
+                    raise RuntimeError('瓜子网页接口返回无效数据：%s' % path)
+                return data['data']
+            except Exception as e:  # noqa: BLE001 - 重试后才放弃
+                last = e
+                if attempt < 4:
+                    time.sleep(0.8)
+        raise last
+
+    # ------------------------------------------------------------------
+    # APP 线
+    # ------------------------------------------------------------------
+    def _app_call(self, endpoint, body, token):
+        last = None
+        for attempt in range(2):
+            try:
+                data = _http_post_form(APP_HOST + '/App' + endpoint,
+                                      _app_form(body, token or ''), APP_HEADERS, _TIMEOUT_APP)
+                code = int(data.get('code') or 0)
+                if code in (401, 403):
+                    return None
+                if code != 200:
+                    raise RuntimeError('瓜子APP接口异常：%s' % endpoint)
+                out = _app_decrypt_response(data['data'])
+                return out if isinstance(out, dict) and out else None
+            except Exception as e:  # noqa: BLE001
+                last = e
+                if attempt == 0:
+                    time.sleep(0.5)
+        raise last
+
+    def _app_token(self, force_token=''):
+        st = _APP_STATE
+        if not st['deviceKey']:
+            st['deviceKey'] = os.urandom(16).hex()
+            st['oldKey'] = os.urandom(16).hex()
+        if st['token'] and (force_token and st['token'] != force_token or
+                            not force_token and time.time() - st['updatedAt'] < TOKEN_TTL):
+            if not force_token or st['token'] != force_token:
+                return st['token']
+        out = None
+        keys = {'new_key': st['deviceKey'], 'old_key': st['oldKey']}
+        try:
+            if st['token']:
+                out = self._app_call('/Authentication/Authenticator/refresh', {}, st['token'])
+            if not (out and out.get('token')) and not st['registered']:
+                out = self._app_call('/Authentication/Device/signUp',
+                                     dict(keys, phone_type=1, code=''), '')
+        except Exception:
+            out = None
+        if not (out and out.get('token')):
+            out = self._app_call('/Authentication/Device/signIn', keys, '')
+        if not (out and out.get('token')):
+            raise RuntimeError('瓜子APP游客认证失败')
+        st['registered'] = True
+        st['token'] = str(out['token'])
+        st['updatedAt'] = time.time()
+        return st['token']
+
+    def _app(self, endpoint, body):
+        token = self._app_token()
+        out = self._app_call(endpoint, body, token)
+        if out:
+            return out
+        token = self._app_token(token)
+        out = self._app_call(endpoint, body, token)
+        if not out:
+            raise RuntimeError('瓜子APP鉴权失败或返回空数据：%s' % endpoint)
+        return out
+
+    # ------------------------------------------------------------------
+    # 通用
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _remarks(item):
+        r = _s(item.get('vod_remarks') or item.get('new_continue'))
+        if r:
+            return r
+        cont = _s(item.get('vod_continu'))
+        if cont and not re.match(r'^[0-9]+$', cont):
+            return cont
+        tid = _s(item.get('t_id') or item.get('cid') or item.get('d_type'))
+        if tid == '1':
+            return '电影'
+        if _s(item.get('vod_title')):
+            return _s(item.get('vod_title'))
+        if not cont.isdigit():
+            return ''
+        unit = '期' if tid == '3' else '集'
+        return ('全%s%s' % (cont, unit)) if item.get('is_end') is True else ('更新至%s%s' % (cont, unit))
+
+    @staticmethod
+    def _to_vod(item):
+        return {'vod_id': _s(item.get('vod_id')), 'vod_name': _s(item.get('vod_name')),
+                'vod_pic': _s(item.get('vod_pic') or item.get('pic')),
+                'vod_remarks': Spider._remarks(item)}
+
+    @staticmethod
+    def _filter_option(key, group):
+        items = group if isinstance(group, list) else list((group or {}).values())
+        vals = []
+        for item in items:
+            if item and item.get('value') is not None and _s(item.get('name')):
+                v = '' if _s(item.get('value')) == '0' else _s(item.get('value'))
+                if not any(x['v'] == v for x in vals):
+                    vals.append({'n': '全部' if v == '' else _s(item.get('name')), 'v': v})
+        if key != 'sort' and not any(x['v'] == '' for x in vals):
+            vals.insert(0, {'n': '全部', 'v': ''})
+        if len(vals) > 1:
+            return {'key': key, 'name': '',
+                    'init': vals[0]['v'] if key == 'sort' else '', 'value': vals}
+        return None
+
+    def _web_list(self, tid, pg, filters=None, keyword=''):
+        filters = filters or {}
+        sort = _s(filters.get('sort'))
+        if sort == 'd_hits':
+            sort = 'd_score'
+        data = self._web('/Search/GetConditionList', {
+            'tid': tid, 'class': _s(filters.get('class')) or '0',
+            'area': _s(filters.get('area')) or '0', 'year': _s(filters.get('year')) or '0',
+            'sort': sort if sort in ('d_id', 'd_addtime', 'd_score') else 'd_id',
+            'keywords': keyword, 'page': pg, 'pageSize': PAGE_SIZE})
+        if not isinstance(data.get('list'), list):
+            raise RuntimeError('瓜子网页列表数据无效')
+        total = max(0, int(data.get('total') or 0))
+        limit = int(data.get('pageSize') or PAGE_SIZE)
+        return {'page': _page_no(data.get('page') or pg),
+                'pagecount': (total + limit - 1) // limit if limit else 0,
+                'limit': limit, 'total': total,
+                'list': [self._to_vod(v) for v in data['list'] if v and v.get('vod_id')]}
+
+    def _web_playlist(self, vod_id):
+        data = self._web('/Resource/GetOnePlayList', {'vod_id': vod_id, 'page': 1, 'pageSize': 0})
+        if not isinstance(data.get('urls'), list):
+            raise RuntimeError('瓜子网页剧集数据无效')
+        return [u for u in data['urls']
+                if u and u.get('isApp') not in (True, 1, '1')
+                and re.match(r'^[1-9][0-9]*$', _s(u.get('vurl_id')))
+                and _valid_url(u.get('url'))]
+
+    # ------------------------------------------------------------------
+    # 首页 / 分类 / 搜索
+    # ------------------------------------------------------------------
+    def homeContent(self, filter):
+        if self._home_cache and time.time() - self._home_cache_ts < 300:
+            return self._home_cache
+        data = self._web('/Search/GetCondition')
+        if not isinstance(data.get('column'), list):
+            raise RuntimeError('瓜子网页分类数据无效')
+        classes, filters = [], {}
+        for col in data['column']:
+            cid = _s(col.get('value'))
+            if not re.match(r'^[0-9]+$', cid) or cid in ('0', '75') or not _s(col.get('name')):
+                continue
+            classes.append({'type_id': cid, 'type_name': _s(col.get('name'))})
+            filters[cid] = [x for x in [
+                self._filter_option('class', col.get('class')),
+                self._filter_option('area', data.get('area')),
+                self._filter_option('year', data.get('year')),
+                self._filter_option('sort', data.get('sort'))] if x]
+        out = {'class': classes, 'filters': filters}
+        self._home_cache, self._home_cache_ts = out, time.time()
+        return out
+
+    def homeVideoContent(self):
+        try:
+            return self._web_list('1', 1)
+        except Exception:
+            return {'list': []}
+
+    def categoryContent(self, tid, pg, filter, extend):
+        pg = _page_no(pg)
+        tid = _s(tid)
+        if not re.match(r'^[1-9][0-9]*$', tid) or tid == '75':
+            return {'page': pg, 'pagecount': 0, 'limit': PAGE_SIZE, 'total': 0, 'list': []}
+        ext = {}
+        if isinstance(extend, dict):
+            ext.update(extend)
+        if isinstance(filter, dict):
+            ext.update(filter)
+        try:
+            return self._web_list(tid, pg, ext)
+        except Exception:
+            return {'page': pg, 'pagecount': 0, 'limit': PAGE_SIZE, 'total': 0, 'list': []}
+
+    def searchContent(self, key, quick, pg='1'):
+        pg = _page_no(pg)
+        if not _s(key):
+            return {'page': pg, 'pagecount': 0, 'limit': PAGE_SIZE, 'total': 0, 'list': []}
+        try:
+            return self._web_list('0', pg, {}, _s(key))
+        except Exception:
+            return {'page': pg, 'pagecount': 0, 'limit': PAGE_SIZE, 'total': 0, 'list': []}
+
+    def searchContentPage(self, key, quick, pg='1'):
+        return self.searchContent(key, quick, pg)
+
+    # ------------------------------------------------------------------
+    # 详情
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _quality(res):
+        r = _s(res).lower()
+        if r == '8k':
+            return 4320
+        if r == '4k':
+            return 2160
+        try:
+            return int(r)
+        except Exception:
+            return {'超清': 1080, '高清': 720, '标清': 480}.get(r, 0)
+
+    @staticmethod
+    def _parse_app_param(param, vod_id, vurl_id):
+        q = urllib.parse.parse_qs(_s(param))
+        get = lambda k: (q.get(k) or [''])[0]
+        if (get('vod_d_id') or get('vod_id')) != vod_id or get('vurl_id') != vurl_id:
+            return None
+        dt, res = get('domain_type'), get('resolution')
+        if not re.match(r'^[0-9]+$', dt or '') or not re.match(r'^[a-z0-9]{1,8}$', res or '', re.I):
+            return None
+        if not Spider._quality(res):
+            return None
+        return {'vod_d_id': vod_id, 'vurl_id': vurl_id, 'domain_type': dt,
+                'resolution': res, 'type': 'play'}
+
+    @staticmethod
+    def _esc(v):
+        return _s(v).replace('$', '＄').replace('#', '＃')
+
+    def _app_lines(self, vod_id):
+        data = self._app('/Resource/Vod/showOne', {'d_id': vod_id})
+        if not isinstance(data.get('vurl_clouds'), list):
+            raise RuntimeError('瓜子APP线路数据无效')
+        clouds = []
+        seen_cloud = set()
+        for c in data['vurl_clouds']:
+            cid = _s(c.get('id') if isinstance(c, dict) else '')
+            if re.match(r'^[1-9][0-9]*$', cid) and cid not in seen_cloud:
+                seen_cloud.add(cid)
+                clouds.append(cid)
+        def _one_cloud(cid):
+            out = self._app('/Resource/Vurl/show', {'vod_d_id': vod_id, 'vurl_cloud_id': cid})
+            if not isinstance(out.get('list'), list):
+                raise RuntimeError('瓜子APP剧集数据无效')
+            seen, eps = set(), []
+            for item in out['list']:
+                ep_id = _s(item.get('id'))
+                if (not re.match(r'^[1-9][0-9]*$', ep_id) or ep_id in seen
+                        or item.get('pay_playable') in ('0', 0, False)):
+                    continue
+                cands = []
+                for pp in (item.get('play') or {}).values():
+                    parsed = self._parse_app_param(
+                        (pp or {}).get('param'), vod_id, ep_id)
+                    if parsed:
+                        cands.append(parsed)
+                if not cands:
+                    continue
+                cands.sort(key=lambda x: -self._quality(x['resolution']))
+                seen.add(ep_id)
+                play_id = 'gza:' + base64.urlsafe_b64encode(json.dumps(
+                    {'vodId': vod_id, 'vurlId': ep_id, 'params': cands[0]},
+                    ensure_ascii=False, separators=(',', ':')).encode('utf-8')).decode('ascii').rstrip('=')
+                eps.append('%s$%s' % (self._esc(item.get('title') or len(eps) + 1), play_id))
+            return {'name': '瓜子APP', 'urls': '#'.join(eps)} if eps else None
+
+        # 云并行取, 单个云慢不拖死整站
+        lines, last_err = [], None
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            futs = {pool.submit(_one_cloud, cid): cid for cid in clouds}
+            for fut in concurrent.futures.as_completed(futs):
+                try:
+                    one = fut.result()
+                    if one:
+                        lines.append(one)
+                except Exception as e:  # noqa: BLE001
+                    last_err = e
+        if not lines and last_err is not None:
+            raise last_err
+        return lines
+
+    def detailContent(self, ids):
+        out = []
+        for raw in ids:
+            vod_id = _s(raw).split('/')[0]
+            if not re.match(r'^[1-9][0-9]*$', vod_id):
+                continue
+            try:
+                info = self._web('/Resource/GetVodInfo', {'vod_id': vod_id})['vodInfo']
+            except Exception:
+                continue
+            if not info or not info.get('vod_id'):
+                continue
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                f_web = pool.submit(self._web_playlist, vod_id)
+                f_app = pool.submit(self._app_lines, vod_id)
+                web_eps, web_err = [], None
+                try:
+                    web_eps = f_web.result()
+                except Exception as e:  # noqa: BLE001
+                    web_err = e
+                app_lines, app_err = [], None
+                try:
+                    app_lines = f_app.result()
+                except Exception as e:  # noqa: BLE001
+                    app_err = e
+            if web_err is not None and not app_lines:
+                raise web_err
+            lines = list(app_lines)
+            seen, eps = set(), []
+            for u in web_eps:
+                vurl_id = _s(u.get('vurl_id'))
+                if vurl_id in seen:
+                    continue
+                seen.add(vurl_id)
+                play_id = 'gz:' + base64.urlsafe_b64encode(json.dumps(
+                    {'vodId': vod_id, 'vurlId': vurl_id},
+                    ensure_ascii=False, separators=(',', ':')).encode('utf-8')).decode('ascii').rstrip('=')
+                eps.append('%s$%s' % (self._esc(u.get('name') or u.get('title') or len(eps) + 1), play_id))
+            if eps:
+                lines.append({'name': '瓜子网页', 'urls': '#'.join(eps)})
+            out.append({
+                'vod_id': _s(raw), 'vod_name': _s(info.get('vod_name')),
+                'vod_pic': _s(info.get('vod_pic')),
+                'vod_remarks': self._remarks(info),
+                'vod_year': _s(info.get('vod_year'))[:4],
+                'vod_area': _s(info.get('vod_area')),
+                'vod_actor': _s(info.get('vod_actor')),
+                'vod_director': _s(info.get('vod_director') or info.get('vod_directed')),
+                'vod_content': _s(info.get('vod_use_content') or info.get('vod_content')),
+                'vod_play_from': '$$$'.join(l['name'] for l in lines),
+                'vod_play_url': '$$$'.join(l['urls'] for l in lines),
+            })
+        return {'list': out}
+
+    # ------------------------------------------------------------------
+    # 播放
+    # ------------------------------------------------------------------
+    def playerContent(self, flag, id, vipFlags):
+        raw = _s(id)
+        if raw.startswith('gza:'):
+            try:
+                obj = json.loads(base64.urlsafe_b64decode(
+                    raw[4:] + '=' * (-len(raw[4:]) % 4)).decode('utf-8'))
+                params = self._parse_app_param(
+                    urllib.parse.urlencode(obj.get('params') or {}),
+                    _s(obj.get('vodId')), _s(obj.get('vurlId')))
+            except Exception:
+                params = None
+            if not params:
+                return {'parse': 0, 'playUrl': '', 'url': '', 'header': PLAY_HEADERS_APP}
+            try:
+                out = self._app('/Resource/VurlDetail/showOne', params)
+                if out.get('vurl_id') is not None and _s(out.get('vurl_id')) != params['vurl_id']:
+                    raise RuntimeError('瓜子APP返回了其他剧集')
+                url = _valid_url(out.get('url') or out.get('play_url') or out.get('m3u8_url'))
+            except Exception:
+                url = ''
+            return {'parse': 0, 'playUrl': '', 'url': url, 'header': PLAY_HEADERS_APP}
+        direct = _valid_url(raw)
+        if direct:
+            return {'parse': 0, 'playUrl': '', 'url': direct, 'header': PLAY_HEADERS_WEB}
+        try:
+            if raw.startswith('gz:'):
+                obj = json.loads(base64.urlsafe_b64decode(
+                    raw[3:] + '=' * (-len(raw[3:]) % 4)).decode('utf-8'))
+                vod_id, vurl_id = _s(obj.get('vodId')), _s(obj.get('vurlId'))
+            else:
+                q = urllib.parse.parse_qs(raw.split('||')[0])
+                vod_id = (q.get('vod_d_id') or q.get('vod_id') or [''])[0]
+                vurl_id = (q.get('vurl_id') or [''])[0]
+        except Exception:
+            return {'parse': 0, 'playUrl': '', 'url': '', 'header': PLAY_HEADERS_WEB}
+        if not re.match(r'^[1-9][0-9]*$', vod_id) or not re.match(r'^[1-9][0-9]*$', vurl_id):
+            return {'parse': 0, 'playUrl': '', 'url': '', 'header': PLAY_HEADERS_WEB}
+        try:
+            cands = [u for u in self._web_playlist(vod_id) if _s(u.get('vurl_id')) == vurl_id]
+            cands.sort(key=lambda u: -self._quality(u.get('resolution')))
+            url = _valid_url(cands[0].get('url')) if cands else ''
+        except Exception:
+            url = ''
+        return {'parse': 0, 'playUrl': '', 'url': url, 'header': PLAY_HEADERS_WEB}

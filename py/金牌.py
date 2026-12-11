@@ -133,6 +133,12 @@ class Spider(_BaseSpider):
         self._classes_cache = None
         self._classes_ts = 0
 
+    def getName(self):
+        return '金牌'
+
+    def init(self, extend=''):
+        return None
+
     # ------------------------------------------------------------------
     # 请求
     # ------------------------------------------------------------------

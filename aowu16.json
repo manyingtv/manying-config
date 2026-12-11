@@ -137,15 +137,6 @@
       "changeable": 0
     },
     {
-      "key": "Guazi",
-      "name": "瓜子",
-      "type": 3,
-      "api": "./py/瓜子.py",
-      "searchable": 1,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
       "name": "🌍┃橘汁┃4 K",
       "key": "AppPtbJuzhi",
       "type": 3,

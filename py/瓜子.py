@@ -19,12 +19,9 @@ RSA 信封 + MD5 签名, 设备 signUp/signIn/refresh, token 内存存 30 分钟
 Origin https://gz360.tv, 无鉴权无加密, 播放出 wjm.eny7kg.com 的
 decrypt m3u8, 是无设备绑定的兜底。
 AES 与 RSA 均为纯 Python 实现(无第三方库), 密钥只在内存里用, 不落盘。
-AES 解密用预计算乘法表, 大剧集列表解密比逐位 _gmul 快约 7 倍。
 首页分类是写死的静态表(2026-12-11 沙箱实测, 与网页线现拉一致), homeContent
 不走网络、秒回, 电视上后端慢/不通也不会空站; 分类列表仍现拉。
-详情页: APP 线前台最多等 12 秒, 超时先回网页线出页, 后台继续取 APP 线
-并按片缓存, 重进同一部直接出 APP 线; 每步请求带超时, 失败即返回已有
-结果, 不无限等待。APP 鉴权 token 只存内存, 30 分钟有效, init 后台预热。
+每步请求带超时, 失败即返回已有结果, 不无限等待。
 ================================================================================
 """
 
@@ -43,7 +40,6 @@ import json
 import os
 import random
 import re
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -68,24 +64,8 @@ APP_AUTH_PATH = '/guazi/app-auth-v2'
 TOKEN_TTL = 1800
 PAGE_SIZE = 20
 SIGN_SALT = '*&zvdvdvddbfikkkumtmdwqppp?|4Y!s!2br'
-_TIMEOUT_WEB = 5
-_TIMEOUT_APP = 5
-# 详情页护栏: APP 线前台最多等 10 秒(不是之前被撤掉的 8 秒, 也不是凭空的 15 秒)。
-# 沙箱实测 APP 线暖启动约 5 秒、冷启动约 8 秒(AES 查表提速后), 8 秒护栏
-# 在电视上必然砍掉 APP 线; 10 秒是能盖住一次正常冷启动的最小值, 详情页
-# 最慢约 11 秒出页(之前 9.2 秒出页电视能打开, 50 秒打不开, 壳的丢弃线
-# 在两者之间, 精确值没摸到, 所以不往 15 秒放)。
-# 10 秒还没回来就先回网页线出页, APP 线后台继续取、按片缓存, 重进即出。
-_DETAIL_APP_TIMEOUT = 10
-_DETAIL_WEB_TIMEOUT = 10
-_APP_LINES_CACHE_TTL = 600
-
-
-def _remaining(deadline):
-    # 截止时间还剩几秒; deadline 为 None 表示不限。
-    if deadline is None:
-        return None
-    return deadline - time.monotonic()
+_TIMEOUT_WEB = 8
+_TIMEOUT_APP = 8
 
 _RSA_PRIV_N = int('7ba84aad62e2d734268d34f5a336c4e1074578918dc6e6f195de86ac51b18a6c5f32c301e81a49869713a2e02acb0005a6988a7ad50105b5f062c614d7036beb8f175663e608c0b2e2b63cbdd9621676cc523d3ce8353a67efe85c1756537fdbd46d0337713dc142d14b070a653df08ff702235bec0a6de08f64794aa900f58d', 16)
 _RSA_PRIV_D = int('247fb80b1574ff305570b881087bd200d9b497b1deb726d387f8f6a74635b135eba3800bc006824d47aa7418d688b4a8f653700c7172abccd7f74fa03716bb73912a71657d1669555ebf1585f073719a359d778d757153eed436c9a87fa1db5d731faf44c48625dd6dff99396c377dc00bd87480db94c020fb088a299e4a71d', 16)
@@ -115,34 +95,6 @@ PLAY_HEADERS_WEB = dict(WEB_HEADERS)
 # 模块级 APP 认证状态 (与旧版同族: 设备号 + token, 只存内存)
 _APP_STATE = {'version': 2, 'deviceKey': '', 'oldKey': '',
               'token': '', 'updatedAt': 0, 'registered': False}
-# token 只允许一个线程去鉴权: init 预热线程、详情线程、播放线程可能同时
-# 要 token, 不加锁会并行发起 3 次 signUp, 互相覆盖 deviceKey/token。
-_TOKEN_LOCK = threading.Lock()
-# init 预热只起一次的模块级标记(不能放实例上, 壳每次调用可能 new 新实例)。
-_WARMING = {'on': False}
-# APP 剧集列表按片缓存: 前台等不到 APP 线时后台继续取, 存进这里, 用户重进
-# 同一部直接命中, 不用再走鉴权+两级接口。vod_id -> (lines, 存入时间戳)
-_APP_LINES_CACHE = {}
-_BG_POOL = None
-
-
-def _bg_pool():
-    global _BG_POOL
-    if _BG_POOL is None:
-        _BG_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=2)
-    return _BG_POOL
-
-
-def _cached_app_lines(vod_id):
-    hit = _APP_LINES_CACHE.get(vod_id)
-    if hit and time.time() - hit[1] < _APP_LINES_CACHE_TTL:
-        return hit[0]
-    return None
-
-
-def _store_app_lines(vod_id, lines):
-    if lines:
-        _APP_LINES_CACHE[vod_id] = (lines, time.time())
 
 _SBOX = (
     0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
@@ -178,17 +130,6 @@ def _gmul(a, b):
     return r
 
 
-# AES 列混淆预计算乘法表: 原版每字节都要跑 _gmul 的逐位循环, 大列表解密
-# (Vurl/show 一部 27 集约 12KB) 沙箱实测 372ms, 查表后 51ms, 约 7 倍。
-# 表只在模块加载时算一次, 不影响加解密结果。
-_MUL2 = [_gmul(x, 2) for x in range(256)]
-_MUL3 = [_gmul(x, 3) for x in range(256)]
-_MUL9 = [_gmul(x, 9) for x in range(256)]
-_MUL11 = [_gmul(x, 11) for x in range(256)]
-_MUL13 = [_gmul(x, 13) for x in range(256)]
-_MUL14 = [_gmul(x, 14) for x in range(256)]
-
-
 def _aes_round_keys(key):
     w = list(key)
     i = 4
@@ -210,10 +151,10 @@ def _aes_encrypt_block(rk, block):
         ns = [0] * 16
         for c in range(4):
             a0, a1, a2, a3 = s[4 * c], s[4 * c + 1], s[4 * c + 2], s[4 * c + 3]
-            ns[4 * c] = _MUL2[a0] ^ _MUL3[a1] ^ a2 ^ a3
-            ns[4 * c + 1] = a0 ^ _MUL2[a1] ^ _MUL3[a2] ^ a3
-            ns[4 * c + 2] = a0 ^ a1 ^ _MUL2[a2] ^ _MUL3[a3]
-            ns[4 * c + 3] = _MUL3[a0] ^ a1 ^ a2 ^ _MUL2[a3]
+            ns[4 * c] = _gmul(a0, 2) ^ _gmul(a1, 3) ^ a2 ^ a3
+            ns[4 * c + 1] = a0 ^ _gmul(a1, 2) ^ _gmul(a2, 3) ^ a3
+            ns[4 * c + 2] = a0 ^ a1 ^ _gmul(a2, 2) ^ _gmul(a3, 3)
+            ns[4 * c + 3] = _gmul(a0, 3) ^ a1 ^ a2 ^ _gmul(a3, 2)
         s = [ns[i] ^ rk[16 * rnd + i] for i in range(16)]
     s = [_SBOX[b] for b in s]
     s = [s[(i % 4) + 4 * ((i // 4 + i % 4) % 4)] for i in range(16)]
@@ -229,10 +170,10 @@ def _aes_decrypt_block(rk, block):
         ns = [0] * 16
         for c in range(4):
             a0, a1, a2, a3 = s[4 * c], s[4 * c + 1], s[4 * c + 2], s[4 * c + 3]
-            ns[4 * c] = _MUL14[a0] ^ _MUL11[a1] ^ _MUL13[a2] ^ _MUL9[a3]
-            ns[4 * c + 1] = _MUL9[a0] ^ _MUL14[a1] ^ _MUL11[a2] ^ _MUL13[a3]
-            ns[4 * c + 2] = _MUL13[a0] ^ _MUL9[a1] ^ _MUL14[a2] ^ _MUL11[a3]
-            ns[4 * c + 3] = _MUL11[a0] ^ _MUL13[a1] ^ _MUL9[a2] ^ _MUL14[a3]
+            ns[4 * c] = _gmul(a0, 14) ^ _gmul(a1, 11) ^ _gmul(a2, 13) ^ _gmul(a3, 9)
+            ns[4 * c + 1] = _gmul(a0, 9) ^ _gmul(a1, 14) ^ _gmul(a2, 11) ^ _gmul(a3, 13)
+            ns[4 * c + 2] = _gmul(a0, 13) ^ _gmul(a1, 9) ^ _gmul(a2, 14) ^ _gmul(a3, 11)
+            ns[4 * c + 3] = _gmul(a0, 11) ^ _gmul(a1, 13) ^ _gmul(a2, 9) ^ _gmul(a3, 14)
         s = ns
     s = [s[(i % 4) + 4 * ((i // 4 - i % 4) % 4)] for i in range(16)]
     s = [_INV_SBOX[b] for b in s]
@@ -391,26 +332,6 @@ class Spider(_BaseSpider):
         return '瓜子'
 
     def init(self, extend=''):
-        # 后台预热 APP token, 不阻塞返回: APP 线冷启动光鉴权就要 2 秒多,
-        # 详情里再算上两级接口要 7 秒上下, 很容易撞上详情的 12 秒前台护栏。
-        # token 预热好后详情里的 APP 线只剩两级接口, 5 秒内能回来。
-        # 预热失败也无所谓, 详情里会再鉴权, 只是那次要走冷启动。
-        # 标记放模块级 _WARMING: 壳每次调用可能 new 新实例, 放实例上会重复起线程。
-        try:
-            if not _APP_STATE.get('token') and not _WARMING['on']:
-                _WARMING['on'] = True
-
-                def _warm():
-                    try:
-                        self._app_token(deadline=time.monotonic() + 20)
-                    except Exception:
-                        pass
-                    finally:
-                        _WARMING['on'] = False
-
-                threading.Thread(target=_warm, daemon=True).start()
-        except Exception:
-            pass
         return None
 
     # ------------------------------------------------------------------
@@ -436,19 +357,12 @@ class Spider(_BaseSpider):
     # ------------------------------------------------------------------
     # APP 线
     # ------------------------------------------------------------------
-    def _app_call(self, endpoint, body, token, deadline=None):
-        # 单步超时 _TIMEOUT_APP, 总耗时受 deadline 硬 cap: 截止一到立刻放弃,
-        # 不再重试。无 deadline 时 refresh+signUp+signIn 各 2 次×8 秒,
-        # 一次鉴权能拖 50 秒以上, 再被 _app 重试一次就上百秒。
+    def _app_call(self, endpoint, body, token):
         last = None
         for attempt in range(2):
-            left = _remaining(deadline)
-            if left is not None and left <= 0:
-                raise TimeoutError('瓜子APP调用超时：%s' % endpoint)
-            timeout = min(_TIMEOUT_APP, left) if left is not None else _TIMEOUT_APP
             try:
                 data = _http_post_form(APP_HOST + '/App' + endpoint,
-                                      _app_form(body, token or ''), APP_HEADERS, timeout)
+                                      _app_form(body, token or ''), APP_HEADERS, _TIMEOUT_APP)
                 code = int(data.get('code') or 0)
                 if code in (401, 403):
                     return None
@@ -459,12 +373,10 @@ class Spider(_BaseSpider):
             except Exception as e:  # noqa: BLE001
                 last = e
                 if attempt == 0:
-                    left2 = _remaining(deadline)
-                    if left2 is None or left2 > 0.5:
-                        time.sleep(0.5)
+                    time.sleep(0.5)
         raise last
 
-    def _app_token(self, force_token='', deadline=None):
+    def _app_token(self, force_token=''):
         st = _APP_STATE
         if not st['deviceKey']:
             st['deviceKey'] = os.urandom(16).hex()
@@ -473,39 +385,32 @@ class Spider(_BaseSpider):
                             not force_token and time.time() - st['updatedAt'] < TOKEN_TTL):
             if not force_token or st['token'] != force_token:
                 return st['token']
-        # 鉴权只允许一个线程做: 预热线程、详情线程、播放线程可能同时要 token,
-        # 不加锁会并行发起多次 signUp, 互相覆盖 deviceKey/token。
-        with _TOKEN_LOCK:
-            if st['token'] and (force_token and st['token'] != force_token or
-                                not force_token and time.time() - st['updatedAt'] < TOKEN_TTL):
-                if not force_token or st['token'] != force_token:
-                    return st['token']
+        out = None
+        keys = {'new_key': st['deviceKey'], 'old_key': st['oldKey']}
+        try:
+            if st['token']:
+                out = self._app_call('/Authentication/Authenticator/refresh', {}, st['token'])
+            if not (out and out.get('token')) and not st['registered']:
+                out = self._app_call('/Authentication/Device/signUp',
+                                     dict(keys, phone_type=1, code=''), '')
+        except Exception:
             out = None
-            keys = {'new_key': st['deviceKey'], 'old_key': st['oldKey']}
-            try:
-                if st['token']:
-                    out = self._app_call('/Authentication/Authenticator/refresh', {}, st['token'], deadline)
-                if not (out and out.get('token')) and not st['registered']:
-                    out = self._app_call('/Authentication/Device/signUp',
-                                         dict(keys, phone_type=1, code=''), '', deadline)
-            except Exception:
-                out = None
-            if not (out and out.get('token')):
-                out = self._app_call('/Authentication/Device/signIn', keys, '', deadline)
-            if not (out and out.get('token')):
-                raise RuntimeError('瓜子APP游客认证失败')
-            st['registered'] = True
-            st['token'] = str(out['token'])
-            st['updatedAt'] = time.time()
-            return st['token']
+        if not (out and out.get('token')):
+            out = self._app_call('/Authentication/Device/signIn', keys, '')
+        if not (out and out.get('token')):
+            raise RuntimeError('瓜子APP游客认证失败')
+        st['registered'] = True
+        st['token'] = str(out['token'])
+        st['updatedAt'] = time.time()
+        return st['token']
 
-    def _app(self, endpoint, body, deadline=None):
-        token = self._app_token(deadline=deadline)
-        out = self._app_call(endpoint, body, token, deadline)
+    def _app(self, endpoint, body):
+        token = self._app_token()
+        out = self._app_call(endpoint, body, token)
         if out:
             return out
-        token = self._app_token(token, deadline)
-        out = self._app_call(endpoint, body, token, deadline)
+        token = self._app_token(token)
+        out = self._app_call(endpoint, body, token)
         if not out:
             raise RuntimeError('瓜子APP鉴权失败或返回空数据：%s' % endpoint)
         return out
@@ -663,8 +568,8 @@ class Spider(_BaseSpider):
     def _esc(v):
         return _s(v).replace('$', '＄').replace('#', '＃')
 
-    def _app_lines(self, vod_id, deadline=None):
-        data = self._app('/Resource/Vod/showOne', {'d_id': vod_id}, deadline)
+    def _app_lines(self, vod_id):
+        data = self._app('/Resource/Vod/showOne', {'d_id': vod_id})
         if not isinstance(data.get('vurl_clouds'), list):
             raise RuntimeError('瓜子APP线路数据无效')
         clouds = []
@@ -675,7 +580,7 @@ class Spider(_BaseSpider):
                 seen_cloud.add(cid)
                 clouds.append(cid)
         def _one_cloud(cid):
-            out = self._app('/Resource/Vurl/show', {'vod_d_id': vod_id, 'vurl_cloud_id': cid}, deadline)
+            out = self._app('/Resource/Vurl/show', {'vod_d_id': vod_id, 'vurl_cloud_id': cid})
             if not isinstance(out.get('list'), list):
                 raise RuntimeError('瓜子APP剧集数据无效')
             seen, eps = set(), []
@@ -727,65 +632,21 @@ class Spider(_BaseSpider):
                 continue
             if not info or not info.get('vod_id'):
                 continue
-            # 网页线与 APP 线并行拉, 但 APP 线前台最多等 _DETAIL_APP_TIMEOUT 秒。
-            # 之前被撤掉的 8 秒版问题: 沙箱实测 APP 线暖启动 6.6 秒、冷启动
-            # 8.6 秒, 8 秒护栏在电视上必然砍掉 APP 线, 全部没线; 而原版无
-            # 超时等, APP 鉴权链在电视上慢/被卡就一直等, 详情页永远打不开。
-            # 现在: 前台等 10 秒(AES 查表提速后暖启动约 5 秒、冷启动约
-            # 8 秒, 10 秒刚好盖住); 10 秒还没回来就先回网页线出页, APP 线
-            # 交给后台线程继续取(最多再等到 25 秒 deadline), 取到了按片
-            # 缓存, 用户重进同一部直接命中缓存出 APP 线。
-            # 注意不用 with 语句管 APP 线: with 退出时会等全部 future 跑完。
-            t0 = time.monotonic()
-            app_deadline = t0 + _DETAIL_APP_TIMEOUT
-            bg_deadline = t0 + 25
-            app_lines = _cached_app_lines(vod_id)
-            f_app = None
-            if app_lines is None:
-                app_lines = []
-                try:
-                    f_app = _bg_pool().submit(self._app_lines, vod_id, bg_deadline)
-                except Exception:
-                    f_app = None
-            pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-            try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                 f_web = pool.submit(self._web_playlist, vod_id)
+                f_app = pool.submit(self._app_lines, vod_id)
                 web_eps, web_err = [], None
                 try:
-                    web_left = _DETAIL_WEB_TIMEOUT - (time.monotonic() - t0)
-                    web_eps = f_web.result(timeout=max(0.1, web_left))
+                    web_eps = f_web.result()
                 except Exception as e:  # noqa: BLE001
                     web_err = e
-                if f_app is not None:
-                    try:
-                        app_left = _DETAIL_APP_TIMEOUT - (time.monotonic() - t0)
-                        got = f_app.result(timeout=max(0.1, app_left))
-                        if got:
-                            app_lines = got
-                            _store_app_lines(vod_id, got)
-                    except Exception:
-                        # 前台等不到: 后台继续取, 取到了进缓存, 这次先回网页线。
-                        def _cache_when_done(fut, _vid=vod_id):
-                            try:
-                                got = fut.result()
-                                if got:
-                                    _store_app_lines(_vid, got)
-                            except Exception:
-                                pass
-
-                        try:
-                            f_app.add_done_callback(_cache_when_done)
-                        except Exception:
-                            pass
-            finally:
+                app_lines, app_err = [], None
                 try:
-                    pool.shutdown(wait=False, cancel_futures=True)
-                except TypeError:
-                    # 老 Python 没有 cancel_futures 参数
-                    pool.shutdown(wait=False)
+                    app_lines = f_app.result()
+                except Exception as e:  # noqa: BLE001
+                    app_err = e
             if web_err is not None and not app_lines:
-                # 两条线都挂: 跳过这一部, 回空表不抛错、不挂死。
-                continue
+                raise web_err
             lines = list(app_lines)
             seen, eps = set(), []
             for u in web_eps:
@@ -830,8 +691,7 @@ class Spider(_BaseSpider):
             if not params:
                 return {'parse': 0, 'playUrl': '', 'url': '', 'header': PLAY_HEADERS_APP}
             try:
-                out = self._app('/Resource/VurlDetail/showOne', params,
-                                deadline=time.monotonic() + 15)
+                out = self._app('/Resource/VurlDetail/showOne', params)
                 if out.get('vurl_id') is not None and _s(out.get('vurl_id')) != params['vurl_id']:
                     raise RuntimeError('瓜子APP返回了其他剧集')
                 url = _valid_url(out.get('url') or out.get('play_url') or out.get('m3u8_url'))

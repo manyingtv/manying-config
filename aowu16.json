@@ -11,15 +11,6 @@
       "changeable": 1
     },
     {
-      "key": "Shixiong",
-      "name": "师兄app",
-      "type": 3,
-      "api": "./py/师兄.py",
-      "searchable": 1,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
       "key": "Gulu",
       "name": "咕噜app",
       "type": 3,

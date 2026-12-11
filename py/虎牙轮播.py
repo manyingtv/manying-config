@@ -93,15 +93,16 @@ class Spider(Spider):
         self._cache_ts[rid] = now
         return info
 
-    def _pick_url(self, info):
-        for kind in ("hls", "flv"):
-            urls = info.get(kind, []) or []
-            for cdn, u in urls:
-                if cdn == "TX":
-                    return u
-            if urls:
-                return urls[0][1]
-        return ""
+    def _pick_url(self, info, flag=""):
+        hls = info.get("hls", []) or []
+        flv = info.get("flv", []) or []
+        if flag == "备线":
+            if len(hls) > 1:
+                return hls[1][1]
+            return hls[0][1] if hls else ""
+        if flag == "FLV":
+            return flv[0][1] if flv else ""
+        return hls[0][1] if hls else ""
 
     def homeContent(self, filter):
         classes = [{"type_id": name, "type_name": name} for name, _ in ROOMS]
@@ -141,16 +142,16 @@ class Spider(Spider):
             "vod_pic": info.get("avatar", ""),
             "vod_content": info.get("room_name", "") or name,
             "vod_remarks": "直播中" if info.get("live") else "未开播",
-            "vod_play_from": play_name,
-            "vod_play_url": (info.get("nick") or name) + "$huya:" + rid,
+            "vod_play_from": "主线$$$备线$$$FLV",
+            "vod_play_url": (info.get("nick") or name) + "$huya:" + rid + "$$$" + (info.get("nick") or name) + "$huya:" + rid + "$$$" + (info.get("nick") or name) + "$huya:" + rid,
         }
         return {"list": [vod]}
 
     def playerContent(self, flag, id, vipFlags):
         rid = (id or "").replace("huya:", "")
         info = self._room_info(rid)
-        url = self._pick_url(info)
-        return {"parse": 0, "url": url, "header": {"User-Agent": UA}}
+        url = self._pick_url(info, flag)
+        return {"parse": 0, "url": url, "header": {"User-Agent": UA, "Referer": "https://www.huya.com/"}}
 
     def searchContent(self, key, quick, pg="1"):
         key = (key or "").strip()

@@ -328,6 +328,12 @@ class Spider(_BaseSpider):
         self._home_cache = None
         self._home_cache_ts = 0
 
+    def getName(self):
+        return '瓜子'
+
+    def init(self, extend=''):
+        return None
+
     # ------------------------------------------------------------------
     # 网页线
     # ------------------------------------------------------------------

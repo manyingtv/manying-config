@@ -146,24 +146,6 @@
       "changeable": 0
     },
     {
-      "key": "JinpaiProbeA",
-      "name": "金牌探针A",
-      "type": 3,
-      "api": "./py/金牌探针A.py",
-      "searchable": 0,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
-      "key": "JinpaiProbeB",
-      "name": "金牌探针B",
-      "type": 3,
-      "api": "./py/金牌探针B.py",
-      "searchable": 0,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
       "name": "🌍┃橘汁┃4 K",
       "key": "AppPtbJuzhi",
       "type": 3,

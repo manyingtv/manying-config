@@ -84,13 +84,14 @@ APP_HEADERS = {
     'Ver': '3.0.6.4',
     'api-ver': '3.0.6.4',
 }
-PLAY_HEADERS_APP = {'User-Agent': 'Lavf/57.83.100'}
+PLAY_HEADERS_APP = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'}
 WEB_HEADERS = {
     'User-Agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                   '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'),
     'Referer': WEB_ORIGIN + '/',
 }
-PLAY_HEADERS_WEB = dict(WEB_HEADERS)
+# 播放头只带浏览器 UA、不带 Referer：2026-12-11 电视实测，Lavf UA 取 APP 线 m3u8 被断连、带站点 Referer 取网页线分片被拒，播放器一直转圈；WEB_HEADERS 的 Referer 只留给 API 调用。
+PLAY_HEADERS_WEB = {'User-Agent': WEB_HEADERS['User-Agent']}
 
 # 模块级 APP 认证状态 (与旧版同族: 设备号 + token, 只存内存)
 _APP_STATE = {'version': 2, 'deviceKey': '', 'oldKey': '',
@@ -679,6 +680,8 @@ class Spider(_BaseSpider):
     # ------------------------------------------------------------------
     def playerContent(self, flag, id, vipFlags):
         raw = _s(id)
+        if '$' in raw and not raw.startswith(('gza:', 'gz:')):
+            raw = raw.rsplit('$', 1)[1]
         if raw.startswith('gza:'):
             try:
                 obj = json.loads(base64.urlsafe_b64decode(

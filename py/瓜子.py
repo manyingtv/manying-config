@@ -40,7 +40,6 @@ import json
 import os
 import random
 import re
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -65,21 +64,8 @@ APP_AUTH_PATH = '/guazi/app-auth-v2'
 TOKEN_TTL = 1800
 PAGE_SIZE = 20
 SIGN_SALT = '*&zvdvdvddbfikkkumtmdwqppp?|4Y!s!2br'
-_TIMEOUT_WEB = 5
-_TIMEOUT_APP = 5
-# 详情页硬护栏: APP 线在详情里最多等 8 秒, 网页线最多等 10 秒。
-# 电视壳等不到详情就丢弃本站, 所以详情必须先出来, 慢线只能丢不能等。
-# 8 秒是上限: 实测 APP 线健康时冷启动也要 7 秒左右(鉴权+两级接口),
-# 再短就会把正常的 APP 线也砍掉; 挂死时 8 秒必丢, 不再无限等。
-_DETAIL_APP_TIMEOUT = 8
-_DETAIL_WEB_TIMEOUT = 10
-
-
-def _remaining(deadline):
-    # 截止时间还剩几秒; deadline 为 None 表示不限。
-    if deadline is None:
-        return None
-    return deadline - time.monotonic()
+_TIMEOUT_WEB = 8
+_TIMEOUT_APP = 8
 
 _RSA_PRIV_N = int('7ba84aad62e2d734268d34f5a336c4e1074578918dc6e6f195de86ac51b18a6c5f32c301e81a49869713a2e02acb0005a6988a7ad50105b5f062c614d7036beb8f175663e608c0b2e2b63cbdd9621676cc523d3ce8353a67efe85c1756537fdbd46d0337713dc142d14b070a653df08ff702235bec0a6de08f64794aa900f58d', 16)
 _RSA_PRIV_D = int('247fb80b1574ff305570b881087bd200d9b497b1deb726d387f8f6a74635b135eba3800bc006824d47aa7418d688b4a8f653700c7172abccd7f74fa03716bb73912a71657d1669555ebf1585f073719a359d778d757153eed436c9a87fa1db5d731faf44c48625dd6dff99396c377dc00bd87480db94c020fb088a299e4a71d', 16)
@@ -346,25 +332,6 @@ class Spider(_BaseSpider):
         return '瓜子'
 
     def init(self, extend=''):
-        # 后台预热 APP token, 不阻塞返回: APP 线冷启动光鉴权就要 2 秒多,
-        # 详情里再算上两级接口要 7 秒上下, 很容易撞上详情的 8 秒硬护栏。
-        # token 预热好后详情里的 APP 线只剩两级接口, 5 秒内能回来。
-        # 预热失败也无所谓, 详情里会再鉴权, 只是那次要走冷启动。
-        try:
-            if not _APP_STATE.get('token') and not getattr(self, '_warming', False):
-                self._warming = True
-
-                def _warm():
-                    try:
-                        self._app_token(deadline=time.monotonic() + 15)
-                    except Exception:
-                        pass
-                    finally:
-                        self._warming = False
-
-                threading.Thread(target=_warm, daemon=True).start()
-        except Exception:
-            pass
         return None
 
     # ------------------------------------------------------------------
@@ -390,19 +357,12 @@ class Spider(_BaseSpider):
     # ------------------------------------------------------------------
     # APP 线
     # ------------------------------------------------------------------
-    def _app_call(self, endpoint, body, token, deadline=None):
-        # 单步超时 _TIMEOUT_APP, 总耗时受 deadline 硬 cap: 截止一到立刻放弃,
-        # 不再重试。旧版无 deadline 时 refresh+signUp+signIn 各 2 次×8 秒,
-        # 一次鉴权能拖 50 秒以上, 再被 _app 重试一次就上百秒。
+    def _app_call(self, endpoint, body, token):
         last = None
         for attempt in range(2):
-            left = _remaining(deadline)
-            if left is not None and left <= 0:
-                raise TimeoutError('瓜子APP调用超时：%s' % endpoint)
-            timeout = min(_TIMEOUT_APP, left) if left is not None else _TIMEOUT_APP
             try:
                 data = _http_post_form(APP_HOST + '/App' + endpoint,
-                                      _app_form(body, token or ''), APP_HEADERS, timeout)
+                                      _app_form(body, token or ''), APP_HEADERS, _TIMEOUT_APP)
                 code = int(data.get('code') or 0)
                 if code in (401, 403):
                     return None
@@ -413,12 +373,10 @@ class Spider(_BaseSpider):
             except Exception as e:  # noqa: BLE001
                 last = e
                 if attempt == 0:
-                    left2 = _remaining(deadline)
-                    if left2 is None or left2 > 0.5:
-                        time.sleep(0.5)
+                    time.sleep(0.5)
         raise last
 
-    def _app_token(self, force_token='', deadline=None):
+    def _app_token(self, force_token=''):
         st = _APP_STATE
         if not st['deviceKey']:
             st['deviceKey'] = os.urandom(16).hex()
@@ -431,14 +389,14 @@ class Spider(_BaseSpider):
         keys = {'new_key': st['deviceKey'], 'old_key': st['oldKey']}
         try:
             if st['token']:
-                out = self._app_call('/Authentication/Authenticator/refresh', {}, st['token'], deadline)
+                out = self._app_call('/Authentication/Authenticator/refresh', {}, st['token'])
             if not (out and out.get('token')) and not st['registered']:
                 out = self._app_call('/Authentication/Device/signUp',
-                                     dict(keys, phone_type=1, code=''), '', deadline)
+                                     dict(keys, phone_type=1, code=''), '')
         except Exception:
             out = None
         if not (out and out.get('token')):
-            out = self._app_call('/Authentication/Device/signIn', keys, '', deadline)
+            out = self._app_call('/Authentication/Device/signIn', keys, '')
         if not (out and out.get('token')):
             raise RuntimeError('瓜子APP游客认证失败')
         st['registered'] = True
@@ -446,13 +404,13 @@ class Spider(_BaseSpider):
         st['updatedAt'] = time.time()
         return st['token']
 
-    def _app(self, endpoint, body, deadline=None):
-        token = self._app_token(deadline=deadline)
-        out = self._app_call(endpoint, body, token, deadline)
+    def _app(self, endpoint, body):
+        token = self._app_token()
+        out = self._app_call(endpoint, body, token)
         if out:
             return out
-        token = self._app_token(token, deadline)
-        out = self._app_call(endpoint, body, token, deadline)
+        token = self._app_token(token)
+        out = self._app_call(endpoint, body, token)
         if not out:
             raise RuntimeError('瓜子APP鉴权失败或返回空数据：%s' % endpoint)
         return out
@@ -610,8 +568,8 @@ class Spider(_BaseSpider):
     def _esc(v):
         return _s(v).replace('$', '＄').replace('#', '＃')
 
-    def _app_lines(self, vod_id, deadline=None):
-        data = self._app('/Resource/Vod/showOne', {'d_id': vod_id}, deadline)
+    def _app_lines(self, vod_id):
+        data = self._app('/Resource/Vod/showOne', {'d_id': vod_id})
         if not isinstance(data.get('vurl_clouds'), list):
             raise RuntimeError('瓜子APP线路数据无效')
         clouds = []
@@ -622,7 +580,7 @@ class Spider(_BaseSpider):
                 seen_cloud.add(cid)
                 clouds.append(cid)
         def _one_cloud(cid):
-            out = self._app('/Resource/Vurl/show', {'vod_d_id': vod_id, 'vurl_cloud_id': cid}, deadline)
+            out = self._app('/Resource/Vurl/show', {'vod_d_id': vod_id, 'vurl_cloud_id': cid})
             if not isinstance(out.get('list'), list):
                 raise RuntimeError('瓜子APP剧集数据无效')
             seen, eps = set(), []
@@ -674,42 +632,21 @@ class Spider(_BaseSpider):
                 continue
             if not info or not info.get('vod_id'):
                 continue
-            # 网页线与 APP 线并行拉, 但两边都有硬超时: APP 线最多等
-            # _DETAIL_APP_TIMEOUT 秒, 网页线最多等 _DETAIL_WEB_TIMEOUT 秒。
-            # 旧版 f.result() 无超时地等, APP 鉴权链(refresh+signUp+signIn)
-            # 在电视上慢/被卡就一直等, 壳等不到就丢弃, 详情页永远打不开。
-            # 注意不用 with 语句: with 退出时会等全部 future 跑完, 超时也白搭;
-            # 这里 shutdown(wait=False) 立刻放行, 挂死的后台线程由各步的
-            # deadline 自己收敛, 不再拖住详情页。
-            # 还要注意等候顺序: 先等 APP 线(给它满 8 秒窗口), 再等网页线。
-            # 反过来先等网页线的话, 网页线偶发慢(沙箱里见过 9 秒)会把 APP 线
-            # 的剩余时间吃光, 明明 7 秒能回来的 APP 线也会被丢掉。
-            t0 = time.monotonic()
-            app_deadline = t0 + _DETAIL_APP_TIMEOUT
-            pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
-            try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                 f_web = pool.submit(self._web_playlist, vod_id)
-                f_app = pool.submit(self._app_lines, vod_id, app_deadline)
-                app_lines, app_err = [], None
-                try:
-                    app_lines = f_app.result(timeout=_DETAIL_APP_TIMEOUT)
-                except Exception as e:  # noqa: BLE001
-                    app_err = e
+                f_app = pool.submit(self._app_lines, vod_id)
                 web_eps, web_err = [], None
                 try:
-                    web_left = _DETAIL_WEB_TIMEOUT - (time.monotonic() - t0)
-                    web_eps = f_web.result(timeout=max(0.1, web_left))
+                    web_eps = f_web.result()
                 except Exception as e:  # noqa: BLE001
                     web_err = e
-            finally:
+                app_lines, app_err = [], None
                 try:
-                    pool.shutdown(wait=False, cancel_futures=True)
-                except TypeError:
-                    # 老 Python 没有 cancel_futures 参数
-                    pool.shutdown(wait=False)
+                    app_lines = f_app.result()
+                except Exception as e:  # noqa: BLE001
+                    app_err = e
             if web_err is not None and not app_lines:
-                # 两条线都挂: 跳过这一部, 回空表不抛错、不挂死。
-                continue
+                raise web_err
             lines = list(app_lines)
             seen, eps = set(), []
             for u in web_eps:

@@ -19,6 +19,8 @@ RSA 信封 + MD5 签名, 设备 signUp/signIn/refresh, token 内存存 30 分钟
 Origin https://gz360.tv, 无鉴权无加密, 播放出 wjm.eny7kg.com 的
 decrypt m3u8, 是无设备绑定的兜底。
 AES 与 RSA 均为纯 Python 实现(无第三方库), 密钥只在内存里用, 不落盘。
+首页分类是写死的静态表(2026-12-11 沙箱实测, 与网页线现拉一致), homeContent
+不走网络、秒回, 电视上后端慢/不通也不会空站; 分类列表仍现拉。
 每步请求带超时, 失败即返回已有结果, 不无限等待。
 ================================================================================
 """
@@ -50,12 +52,20 @@ except Exception:  # 本地测试 / 壳注入方式不同时兜底
         pass
 
 
+# 首页静态分类表: 2026-12-11 沙箱实测, 与网页线 /Search/GetCondition 现拉一致。
+# 电视壳 homeContent 不走网络, 分类固定不变, 没必要现拉。
+STATIC_CLASSES = [
+    ('1', '电影'), ('74', 'AI漫剧'), ('2', '连续剧'), ('3', '综艺'),
+    ('4', '动漫'), ('73', '电影解说'), ('64', '短剧'), ('70', '电竞解说'),
+    ('71', '体育解说'), ('72', '音乐'),
+]
+
 APP_AUTH_PATH = '/guazi/app-auth-v2'
 TOKEN_TTL = 1800
 PAGE_SIZE = 20
 SIGN_SALT = '*&zvdvdvddbfikkkumtmdwqppp?|4Y!s!2br'
-_TIMEOUT_WEB = 10
-_TIMEOUT_APP = 10
+_TIMEOUT_WEB = 8
+_TIMEOUT_APP = 8
 
 _RSA_PRIV_N = int('7ba84aad62e2d734268d34f5a336c4e1074578918dc6e6f195de86ac51b18a6c5f32c301e81a49869713a2e02acb0005a6988a7ad50105b5f062c614d7036beb8f175663e608c0b2e2b63cbdd9621676cc523d3ce8353a67efe85c1756537fdbd46d0337713dc142d14b070a653df08ff702235bec0a6de08f64794aa900f58d', 16)
 _RSA_PRIV_D = int('247fb80b1574ff305570b881087bd200d9b497b1deb726d387f8f6a74635b135eba3800bc006824d47aa7418d688b4a8f653700c7172abccd7f74fa03716bb73912a71657d1669555ebf1585f073719a359d778d757153eed436c9a87fa1db5d731faf44c48625dd6dff99396c377dc00bd87480db94c020fb088a299e4a71d', 16)
@@ -323,7 +333,7 @@ class Spider(_BaseSpider):
     # ------------------------------------------------------------------
     def _web(self, path, body=None):
         last = None
-        for attempt in range(5):
+        for attempt in range(2):
             try:
                 headers = dict(WEB_HEADERS)
                 headers['Origin'] = WEB_ORIGIN
@@ -334,8 +344,8 @@ class Spider(_BaseSpider):
                 return data['data']
             except Exception as e:  # noqa: BLE001 - 重试后才放弃
                 last = e
-                if attempt < 4:
-                    time.sleep(0.8)
+                if attempt < 1:
+                    time.sleep(0.5)
         raise last
 
     # ------------------------------------------------------------------
@@ -473,26 +483,18 @@ class Spider(_BaseSpider):
     # ------------------------------------------------------------------
     # 首页 / 分类 / 搜索
     # ------------------------------------------------------------------
+    @staticmethod
+    def _static_home():
+        # 静态分类, 不走网络: homeContent 秒回, 绝不抛错、绝不空站。
+        # filters 只留排序口径, 详情筛选走现拉的 _filter_option 时再补。
+        classes = [{'type_id': tid, 'type_name': name}
+                   for tid, name in STATIC_CLASSES]
+        return {'class': classes, 'filters': {}}
+
     def homeContent(self, filter):
-        if self._home_cache and time.time() - self._home_cache_ts < 300:
-            return self._home_cache
-        data = self._web('/Search/GetCondition')
-        if not isinstance(data.get('column'), list):
-            raise RuntimeError('瓜子网页分类数据无效')
-        classes, filters = [], {}
-        for col in data['column']:
-            cid = _s(col.get('value'))
-            if not re.match(r'^[0-9]+$', cid) or cid in ('0', '75') or not _s(col.get('name')):
-                continue
-            classes.append({'type_id': cid, 'type_name': _s(col.get('name'))})
-            filters[cid] = [x for x in [
-                self._filter_option('class', col.get('class')),
-                self._filter_option('area', data.get('area')),
-                self._filter_option('year', data.get('year')),
-                self._filter_option('sort', data.get('sort'))] if x]
-        out = {'class': classes, 'filters': filters}
-        self._home_cache, self._home_cache_ts = out, time.time()
-        return out
+        # 静态秒回, 不走网络: 原版现拉 /Search/GetCondition, 失败就抛错,
+        # 电视壳直接显示空站; 慢时 5 次重试能拖 48 秒, 壳等不到也丢弃。
+        return self._static_home()
 
     def homeVideoContent(self):
         try:

@@ -93,16 +93,29 @@ class Spider(Spider):
         self._cache_ts[rid] = now
         return info
 
+    def _probe_url(self, url):
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": UA, "Range": "bytes=0-15"}
+            )
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                return resp.status in (200, 206)
+        except Exception:
+            return False
+
     def _pick_url(self, info, flag=""):
         hls = info.get("hls", []) or []
         flv = info.get("flv", []) or []
         if flag == "备线":
-            if len(hls) > 1:
-                return hls[1][1]
-            return hls[0][1] if hls else ""
-        if flag == "FLV":
-            return flv[0][1] if flv else ""
-        return hls[0][1] if hls else ""
+            cands = [u for _, u in hls[1:]] + [u for _, u in hls[:1]]
+        elif flag == "FLV":
+            cands = [u for _, u in flv]
+        else:
+            cands = [u for _, u in hls]
+        for u in cands:
+            if self._probe_url(u):
+                return u
+        return cands[0] if cands else ""
 
     def homeContent(self, filter):
         classes = [{"type_id": name, "type_name": name} for name, _ in ROOMS]

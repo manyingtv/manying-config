@@ -47,6 +47,9 @@ var index_config_default = {
   juzhi: {
     url: ""
   },
+  jinpai: {
+    url: ""
+  },
   leijing: {
     url: ""
   },

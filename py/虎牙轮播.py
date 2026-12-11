@@ -93,29 +93,20 @@ class Spider(Spider):
         self._cache_ts[rid] = now
         return info
 
-    def _probe_url(self, url):
-        try:
-            req = urllib.request.Request(
-                url, headers={"User-Agent": UA, "Range": "bytes=0-15"}
-            )
-            with urllib.request.urlopen(req, timeout=3) as resp:
-                return resp.status in (200, 206)
-        except Exception:
-            return False
-
     def _pick_url(self, info, flag=""):
-        hls = info.get("hls", []) or []
-        flv = info.get("flv", []) or []
+        # 按实测排：AL 线多次 403（沙箱与电视都证实），HS/TX 稳定 200。
+        # 不再探线——探针在慢网上抖，好的线超时判死、回退又落到死的 AL 线上。
+        # 非 AL 的线排前面，AL 垫底。
+        def _ordered(urls):
+            return [u for c, u in urls if c != "AL"] + [u for c, u in urls if c == "AL"]
+
+        hls = _ordered(info.get("hls", []) or [])
+        flv = _ordered(info.get("flv", []) or [])
         if flag == "备线":
-            cands = [u for _, u in hls[1:]] + [u for _, u in hls[:1]]
-        elif flag == "FLV":
-            cands = [u for _, u in flv]
-        else:
-            cands = [u for _, u in hls]
-        for u in cands:
-            if self._probe_url(u):
-                return u
-        return cands[0] if cands else ""
+            return hls[1] if len(hls) > 1 else (hls[0] if hls else "")
+        if flag == "FLV":
+            return flv[0] if flv else ""
+        return hls[0] if hls else ""
 
     def homeContent(self, filter):
         classes = [{"type_id": name, "type_name": name} for name, _ in ROOMS]

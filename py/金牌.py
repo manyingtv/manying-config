@@ -18,6 +18,8 @@ video/detail、v2/video/episode/url、video/searchByWordPageable。
 播放档位实测(2026-12-11, 多部影片一致): 1080 蓝光与 720 高清均标
 needLogin, 只有 480 标清免登录且 flag 为真, 所以播放列表按“免登录在前、
 清晰度降序”重排, 第一档固定是 480 标清, 不把要登录的档放第一条。
+首页分类是写死的静态表(2026-12-11 沙箱实测, 与后端现拉一致), homeContent
+不走网络、秒回, 电视上后端慢/不通也不会空站; 分类列表仍现拉。
 每步请求带超时, 失败即返回已有结果, 不无限等待。
 ================================================================================
 """
@@ -47,8 +49,15 @@ except Exception:  # 本地测试 / 壳注入方式不同时兜底
 SIGN_KEY = 'cb808529bae6b6be45ecfab29a4889bc'
 UA = ('Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/90.0.4430.91 Mobile Safari/537.36')
-_TIMEOUT = 8
+_TIMEOUT = 5
 _PAGE_SIZE = 30
+
+# 首页静态分类表: 2026-12-11 沙箱实测, 与后端 get/filer/type 现拉一致。
+# 电视壳 homeContent 不走网络, 分类固定不变, 没必要现拉。
+STATIC_CLASSES = [
+    ('1', '电影'), ('2', '电视剧'), ('3', '综艺'),
+    ('4', '动漫'), ('88', '短剧'), ('7', '体育直播'),
+]
 
 SORT_VALUES = [
     {'n': '时间', 'v': '2'},
@@ -129,7 +138,7 @@ class Spider(_BaseSpider):
     # ------------------------------------------------------------------
     def _api(self, path, params, timeout=_TIMEOUT):
         last = None
-        for _ in range(3):
+        for _ in range(2):
             try:
                 t = str(int(time.time() * 1000))
                 merged = dict(params)
@@ -160,7 +169,7 @@ class Spider(_BaseSpider):
                 return data
             except Exception as e:  # noqa: BLE001 - 重试后才放弃
                 last = e
-                time.sleep(0.5)
+                time.sleep(0.3)
         raise last
 
     def _to_vod(self, item):
@@ -177,15 +186,34 @@ class Spider(_BaseSpider):
             'type_name': _s(item.get('typeName')),
         }
 
+    @staticmethod
+    def _static_home():
+        # 静态分类 + 仅排序筛选: homeContent 秒回, 绝不走网络。
+        classes = [{'type_id': tid, 'type_name': name}
+                   for tid, name in STATIC_CLASSES]
+        filters = {tid: [{'key': 'by', 'name': '排序', 'init': '2',
+                          'value': SORT_VALUES}] for tid, _ in STATIC_CLASSES}
+        return {'class': classes, 'filters': filters}
+
     def _classes(self):
         if self._classes_cache and time.time() - self._classes_ts < 300:
             return self._classes_cache
-        types = self._api('/api/mw-movie/anonymous/get/filer/type', {})
+        try:
+            types = self._api('/api/mw-movie/anonymous/get/filer/type', {})
+        except Exception:
+            # 后端不通也别空站: 用静态分类兜底。
+            classes, filters = (self._static_home()['class'],
+                                self._static_home()['filters'])
+            self._classes_cache = (classes, filters)
+            self._classes_ts = time.time()
+            return self._classes_cache
         classes = []
         for item in types.get('data') or []:
             tid, name = _s(item.get('typeId')), _s(item.get('typeName'))
             if tid and name:
                 classes.append({'type_id': tid, 'type_name': name})
+        if not classes:
+            return self._static_home()['class'], self._static_home()['filters']
         filters = {}
         try:
             list_data = self._api('/api/mw-movie/anonymous/v1/get/filer/list', {}).get('data') or {}
@@ -212,11 +240,9 @@ class Spider(_BaseSpider):
     # 首页 / 分类
     # ------------------------------------------------------------------
     def homeContent(self, filter):
-        try:
-            classes, filters = self._classes()
-        except Exception:
-            classes, filters = [], {}
-        return {'class': classes, 'filters': filters}
+        # 静态秒回, 不走网络: 电视壳等不到现拉分类就会丢弃本站。
+        # 分类表固定, 与后端现拉一致, 无需每次现取。
+        return self._static_home()
 
     def homeVideoContent(self):
         try:

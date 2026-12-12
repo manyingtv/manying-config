@@ -1264,23 +1264,37 @@ def _merged_fetch_gulu():
 
 def _merged_refresh(force=False):
     now = time.time()
+    jobs = []
+    if force or now - _merged_state["crawler_at"] > _GL_CRAWLER_TTL:
+        jobs.append(_merged_fetch_crawler)
+    if force or now - _merged_state["gulu_at"] > _GL_GULU_TTL:
+        jobs.append(_merged_fetch_gulu_retry)
+    threads = []
+    for job in jobs:
+        t = _mg_threading.Thread(target=_merged_safe, args=(job,))
+        t.daemon = True
+        t.start()
+        threads.append(t)
+    for t in threads:
+        t.join()
+
+
+def _merged_safe(job):
     try:
-        if force or now - _merged_state["crawler_at"] > _GL_CRAWLER_TTL:
-            _merged_fetch_crawler()
+        job()
     except Exception:
         pass
+
+
+def _merged_fetch_gulu_retry():
     try:
-        if force or now - _merged_state["gulu_at"] > _GL_GULU_TTL:
-            _merged_fetch_gulu()
+        _merged_fetch_gulu()
     except Exception:
-        try:
-            with _merged_lock:
-                proto = _merged_state.get("proto")
-                if proto is not None:
-                    proto.reset_session()
-            _merged_fetch_gulu()
-        except Exception:
-            pass
+        with _merged_lock:
+            proto = _merged_state.get("proto")
+            if proto is not None:
+                proto.reset_session()
+        _merged_fetch_gulu()
 
 
 def _merged_refresh_async():
@@ -1332,8 +1346,19 @@ def _merged_m3u_text(host):
     if (now - _merged_state["crawler_at"] > _GL_CRAWLER_TTL
             or now - _merged_state["gulu_at"] > _GL_GULU_TTL):
         _merged_refresh_async()
-    if not _merged_state["crawler"] and not _merged_state["gulu"]:
-        _merged_refresh(force=True)
+    if not _merged_state["crawler"] or not _merged_state["gulu"]:
+        # 冷启动竞态：爬虫名单几秒就到、咕噜目录要几十秒，
+        # 不等齐就出名单会整批缺咕噜线（广西卫视只剩爬虫一条），
+        # 且壳会缓存这份残缺名单。等刷新完成再出名单，
+        # 上限 60 秒（仅冷启动首拉），超时按已有数据出。
+        _merged_refresh_async()
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            if _merged_state["crawler"] and _merged_state["gulu"]:
+                break
+            if not _merged_refreshing[0]:
+                break
+            time.sleep(0.5)
     migu = _merged_migu_map()
     gulu = {}
     for idx, ch in enumerate(_merged_state["gulu"]):

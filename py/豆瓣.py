@@ -341,11 +341,16 @@ class _MgHandler(_MgBaseHandler):
                     self.send_header("Cache-Control",
                                      "no-cache, no-store, must-revalidate")
                     self.end_headers()
+            elif self.path.startswith("/hflv/"):
+                rid = self.path.split("/hflv/")[1].split("?")[0].strip()
+                _hy_flv_proxy(self, rid)
             elif self.path.startswith("/hplay/"):
                 rid = self.path.split("/hplay/")[1].split("?")[0].strip()
                 host = self.headers.get("Host") or ("127.0.0.1:%d" % _MG_PORT)
-                # 现签失败自动兜底跳中转线，用户无感；中转也无才回错误
-                url = _hy_resolve(rid, host) or _hy_fallback(rid)
+                # AL FLV 现签成功走本地代理拼接续流，防播一半停；
+                # 现签失败自动兜底跳中转线
+                url = ("http://%s/hflv/%s" % (host, rid)
+                       if _hy_resolve(rid, host) else _hy_fallback(rid))
                 if url:
                     self.send_response(302)
                     self.send_header("Location", url)
@@ -2489,6 +2494,64 @@ def _hy_hls_playlist(rid, host="127.0.0.1:18977"):
                 _HY_SEG_URL.pop(k, None)
             return "\n".join(out) + "\n"
     return ""
+
+
+def _hy_flv_proxy(handler, rid):
+    """本地 FLV 代理拼接：上游断流自动重连续写，防播一半停。
+
+    签名有效期 24 小时，中途停是 CDN 断长连接不是签名过期；
+    重连沿用同签名地址，403 才强制重签。续写时剥掉 FLV 头。
+    """
+    rid = (rid or "").strip()
+    if not rid.isdigit():
+        handler.send_response(404)
+        handler.end_headers()
+        return
+    url = _hy_resolve(rid, "")
+    if not url:
+        handler.send_response(302)
+        handler.send_header("Location", _hy_fallback(rid))
+        handler.end_headers()
+        return
+    handler.send_response(200)
+    handler.send_header("Content-Type", "video/x-flv")
+    handler.send_header("Cache-Control", "no-cache, no-store")
+    handler.end_headers()
+    first = True
+    fails = 0
+    while fails < 5:
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": _HY_UA,
+                              "Referer": "https://www.huya.com/"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                buf = b""
+                got = False
+                while True:
+                    data = resp.read(65536)
+                    if not data:
+                        break
+                    got = True
+                    if not first and len(buf) < 13:
+                        buf += data
+                        if len(buf) <= 13:
+                            continue
+                        data = buf[13:]
+                        buf = b""
+                    handler.wfile.write(data)
+                if got:
+                    first = False
+                    fails = 0
+                else:
+                    fails += 1
+        except Exception:
+            fails += 1
+            # 403/失效才重签，普通断流沿用同地址重连
+            _HY_CACHE.pop(rid, None)
+            new_url = _hy_resolve(rid, "")
+            if new_url:
+                url = new_url
+            time.sleep(0.5)
 
 
 def _hy_fallback(rid):

@@ -255,7 +255,7 @@ def _mg_resolve(pid):
     ctx.check_hostname = False
     ctx.verify_mode = _mg_ssl.CERT_NONE
     req = urllib.request.Request(url, headers=headers)
-    data = json.load(urllib.request.urlopen(req, timeout=10, context=ctx))
+    data = json.load(urllib.request.urlopen(req, timeout=6, context=ctx))
     raw = ((data.get("body") or {}).get("urlInfo") or {}).get("url")
     if not raw:
         return ""
@@ -298,9 +298,15 @@ class _MgHandler(_MgBaseHandler):
                 if url:
                     self.send_response(302)
                     self.send_header("Location", url)
+                    self.send_header("Cache-Control",
+                                     "no-cache, no-store, must-revalidate")
+                    self.send_header("Pragma", "no-cache")
+                    self.send_header("Expires", "0")
                     self.end_headers()
                 else:
                     self.send_response(502)
+                    self.send_header("Cache-Control",
+                                     "no-cache, no-store, must-revalidate")
                     self.end_headers()
             elif self.path.startswith("/merged.m3u"):
                 host = self.headers.get("Host") or ("127.0.0.1:%d" % _MG_PORT)
@@ -320,9 +326,15 @@ class _MgHandler(_MgBaseHandler):
                 if url:
                     self.send_response(302)
                     self.send_header("Location", url)
+                    self.send_header("Cache-Control",
+                                     "no-cache, no-store, must-revalidate")
+                    self.send_header("Pragma", "no-cache")
+                    self.send_header("Expires", "0")
                     self.end_headers()
                 else:
                     self.send_response(502)
+                    self.send_header("Cache-Control",
+                                     "no-cache, no-store, must-revalidate")
                     self.end_headers()
             elif self.path.startswith("/hplay/"):
                 rid = self.path.split("/hplay/")[1].split("?")[0].strip()
@@ -332,9 +344,15 @@ class _MgHandler(_MgBaseHandler):
                 if url:
                     self.send_response(302)
                     self.send_header("Location", url)
+                    self.send_header("Cache-Control",
+                                     "no-cache, no-store, must-revalidate")
+                    self.send_header("Pragma", "no-cache")
+                    self.send_header("Expires", "0")
                     self.end_headers()
                 else:
                     self.send_response(502)
+                    self.send_header("Cache-Control",
+                                     "no-cache, no-store, must-revalidate")
                     self.end_headers()
             elif self.path.startswith("/hhls/"):
                 rid = self.path.split("/hhls/")[1].split("?")[0].strip()
@@ -354,9 +372,15 @@ class _MgHandler(_MgBaseHandler):
                     if url:
                         self.send_response(302)
                         self.send_header("Location", url)
+                        self.send_header("Cache-Control",
+                                         "no-cache, no-store, must-revalidate")
+                        self.send_header("Pragma", "no-cache")
+                        self.send_header("Expires", "0")
                         self.end_headers()
                     else:
                         self.send_response(502)
+                        self.send_header("Cache-Control",
+                                         "no-cache, no-store, must-revalidate")
                         self.end_headers()
             else:
                 self.send_response(404)
@@ -1567,8 +1591,12 @@ def _merged_load_snapshot():
         crawler = [tuple(x) for x in (data.get("crawler") or [])]
         if len(gulu) >= 300:
             _merged_state["gulu"] = gulu
+            # 快照算半新数据：预热仍会强制刷新一次，但刷新失败时
+            # 不许每分钟反复拉目录占资源，半个 TTL 后再试。
+            _merged_state["gulu_at"] = time.time() - _GL_GULU_TTL // 2
         if len(crawler) >= 700:
             _merged_state["crawler"] = crawler
+            _merged_state["crawler_at"] = time.time() - _GL_CRAWLER_TTL // 2
     except Exception:
         pass
 
@@ -1716,7 +1744,7 @@ def _merged_gulu_proto():
     if proto is None:
         # 家里到咕噜后端的路由可能慢，5 秒太短会永远握手失败；
         # 8 秒与其它请求一致，点台现签失败仍有重试+备胎。
-        proto = _GlProtocol(timeout=8)
+        proto = _GlProtocol(timeout=5)
         _merged_state["proto"] = proto
     if not proto.session_id:
         proto.handshake()
@@ -1725,8 +1753,12 @@ def _merged_gulu_proto():
 
 
 def _merged_fetch_gulu():
-    with _gl_proto_lock:
-        proto = _merged_gulu_proto()
+    # 目录拉取用独立协议会话：旧逻辑全程占 _gl_proto_lock，
+    # 拉目录几十秒里点台现签排队超时，换台再进就播不了。
+    if True:
+        proto = _GlProtocol(timeout=8)
+        proto.handshake()
+        proto.boot()
         items, page = [], 1
         while True:
             r = None
@@ -1817,20 +1849,13 @@ def _merged_safe(job):
 def _merged_fetch_gulu_retry():
     # 握手/详情偶发超时（沙箱实测首试握手 8 秒超时、重试才成）：
     # 重置会话快速重试 5 次，不等下一轮检查。
-    for attempt in range(5):
+    for attempt in range(3):
         try:
             if _merged_fetch_gulu():
                 return
         except Exception:
             pass
-        try:
-            with _gl_proto_lock:
-                proto = _merged_state.get("proto")
-                if proto is not None:
-                    proto.reset_session()
-        except Exception:
-            pass
-        if attempt < 4:
+        if attempt < 2:
             time.sleep(1)
 
 
@@ -1851,7 +1876,15 @@ def _merged_prewarm():
 
     def _loop():
         _merged_cache_load()
-        _merged_refresh(force=True)
+        try:
+            if _gl_proto_lock.acquire(timeout=20):
+                try:
+                    _merged_gulu_proto()
+                finally:
+                    _gl_proto_lock.release()
+        except Exception:
+            pass
+        _merged_refresh()
         while True:
             # 缺失时 15 秒一查快速补齐；齐了每分钟检查 TTL。
             missing = (not _merged_state["gulu"]
@@ -1981,24 +2014,22 @@ def _merged_gulu_resolve(key):
         return ""
     if ch["ep_id"].startswith("http"):
         return ch["ep_id"]
-    last_err = None
     for attempt in range(2):
+        # 锁等待最多 6 秒：拿不到锁直接走兜底，不让播放器干等。
+        if not _gl_proto_lock.acquire(timeout=6):
+            return ""
         try:
-            with _gl_proto_lock:
-                proto = _merged_gulu_proto()
-                url = proto.play(ch["parser_id"], ch["ep_id"])
-            if url and url.startswith("http"):
-                return url
-            last_err = RuntimeError("empty play url")
-        except Exception as err:
-            last_err = err
-            try:
-                with _gl_proto_lock:
-                    proto = _merged_state.get("proto")
-                    if proto is not None:
-                        proto.reset_session()
-            except Exception:
-                pass
+            proto = _merged_gulu_proto()
+            url = proto.play(ch["parser_id"], ch["ep_id"])
+        except Exception:
+            url = ""
+            proto = _merged_state.get("proto")
+            if proto is not None:
+                proto.reset_session()
+        finally:
+            _gl_proto_lock.release()
+        if url and url.startswith("http"):
+            return url
     return ""
 
 
@@ -2010,34 +2041,52 @@ def _merged_crawler_fallback(name):
     return ""
 
 
-def _merged_stream_alive(url):
+def _merged_stream_alive(url, timeout=2.5):
     """跳转前在电视本机验流：跟跳到官方播放列表拉得到才算活。
 
     咕噜现签地址时效约 60 秒且非单次使用，验一次不影响播放器再拉；
     家里路由到某 CDN 不通时在这里就能发现，自动换爬虫线，不转圈。
     """
+    # 三态：True 活 / False 明确死（失效文本、HTTP 错误）/
+    # None 验流超时（地址可能没事，播放器自己拉未必失败，
+    # 不许因验流慢就拖着用户转圈或误切备胎）。
     try:
         req = urllib.request.Request(
             url, headers={"User-Agent": "Mozilla/5.0",
                           "Accept-Encoding": "identity"})
-        resp = urllib.request.urlopen(req, timeout=4)
+        resp = urllib.request.urlopen(req, timeout=timeout)
         body = resp.read(2048)
         ctype = resp.headers.get("Content-Type", "")
-        return resp.status == 200 and (
-            b"#EXTM3U" in body or "video" in ctype
-            or body[:3] == b"FLV" or body[:1] == b"\x47")
-    except Exception:
+        if resp.status == 200 and (
+                b"#EXTM3U" in body or "video" in ctype
+                or body[:3] == b"FLV" or body[:1] == b"\x47"):
+            return True
         return False
+    except urllib.error.HTTPError:
+        return False
+    except Exception:
+        return None
 
 
 def _merged_gulu_resolve_verified(key):
     ch = _merged_gulu_channel(key)
     if not ch:
         return ""
+    deadline = time.time() + 7
     for _attempt in range(2):
         url = _merged_gulu_resolve(key)
-        if url and _merged_stream_alive(url):
+        if not url:
+            break
+        remain = deadline - time.time()
+        if remain <= 0.5:
+            # 已耗太久：直接给现签地址出画，不再验流拖时间。
             return url
+        alive = _merged_stream_alive(url, timeout=min(1.2, remain))
+        if alive is not False:
+            # 活或验流超时都直接出画；只有明确死才重试/兜底。
+            return url
+        if time.time() > deadline - 3:
+            break
     # 现签失败或流在家里拉不到：自动跳同台爬虫线，用户无感。
     return _merged_crawler_fallback(ch.get("name", ""))
 

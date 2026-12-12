@@ -25,7 +25,7 @@
 封面图须带豆瓣来源页才给图，vod_pic 尾部已按壳的格式附上。
 另：init 时顺带在后台启动本地直播服务（127.0.0.1:18977），
 /migu.m3u 为咪咕名单，/merged.m3u 为合并名单（咪咕源一、
-咕噜现签源二、爬虫线备胎；明星轮播为虎牙 AL 节点现签源一、
+爬虫线源二起、咕噜现签垫后备胎；明星轮播为虎牙 AL 节点现签源一、
 中转线源二），供电视的直播列表取台，
 豆瓣界面本身无任何变化。
 所有请求单次超时 8 秒，失败重试一次或返回旧缓存，绝不挂死；
@@ -411,8 +411,8 @@ def _mg_start_server():
 
 
 # ================= 合并直播名单（咪咕 + 咕噜现签 + 爬虫备胎） =================
-# /merged.m3u 出合并名单：咪咕源一、咕噜现签源二、爬虫线源三四五；
-# 咪咕没有的台咕噜顶源一，咪咕咕噜都没有的台爬虫线顶上。
+# /merged.m3u 出合并名单：咪咕源一、爬虫线源二起、咕噜现签垫后备胎；
+# 咪咕没有的台爬虫线顶源一，咕噜独有台保持咕噜线不丢台。
 # 点台时咪咕线现算、咕噜线现走协议取址（地址时效约 60 秒），302 跳官方；
 # 爬虫线直达原地址。爬虫名单每小时刷新，拉不到用上次缓存。
 # 明星轮播：爬虫中转线地址里带虎牙房间号，点台现调虎牙接口取流名，
@@ -1978,16 +1978,16 @@ def _merged_m3u_text(host):
             urls = []
             if key in migu:
                 urls.append("http://%s/play/%s" % (host, migu[key]["pid"]))
-            if key in gulu:
-                ep = gulu_channels[gulu[key]]["ep_id"]
-                urls.append("http://%s/gplay/%s" % (
-                    host, urllib.parse.quote(str(ep), safe="")))
             for u in ch["urls"]:
                 m = _HY_RELAY_RE.search(u)
                 if m:
                     urls.append("http://%s/hplay/%s" % (host, m.group(1)))
                     break
             urls.extend(ch["urls"])
+            if key in gulu:
+                ep = gulu_channels[gulu[key]]["ep_id"]
+                urls.append("http://%s/gplay/%s" % (
+                    host, urllib.parse.quote(str(ep), safe="")))
             if not urls:
                 continue
             for url in urls:

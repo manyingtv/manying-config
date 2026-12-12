@@ -297,17 +297,7 @@
   ],
   "lives": [
     {
-      "name": "咪咕",
-      "type": 0,
-      "url": "http://127.0.0.1:18977/migu.m3u"
-    },
-    {
-      "name": "曼直播",
-      "type": 0,
-      "url": "https://manyingtv.github.io/zijia-iptv/result.m3u"
-    },
-    {
-      "name": "合并直播",
+      "name": "直播",
       "type": 0,
       "url": "http://127.0.0.1:18977/merged.m3u?v=20261212q"
     }

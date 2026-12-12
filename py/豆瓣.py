@@ -399,14 +399,17 @@ def _mg_start_server():
     if _mg_server_started:
         return
     _mg_server_started = True
-    _merged_prewarm()
+    # 先起本地服务让咪咕就绪、名单能首出，咕噜预热排在后面延迟启动，
+    # 不在启动瞬间和咪咕抢 CPU/网络。
     try:
         srv = _MgServer(("0.0.0.0", _MG_PORT), _MgHandler)
+        srv.daemon_threads = True
         t = _mg_threading.Thread(target=srv.serve_forever)
         t.daemon = True
         t.start()
     except Exception:
         pass
+    _merged_prewarm()
 
 
 
@@ -1828,7 +1831,14 @@ def _merged_refresh(force=False):
         jobs = []
         if force or now - _merged_state["crawler_at"] > _GL_CRAWLER_TTL:
             jobs.append(_merged_fetch_crawler)
-        if force or now - _merged_state["gulu_at"] > _GL_GULU_TTL:
+        # 咕噜目录延迟加载：启动后 _MERGED_BG_DELAY 秒内不拉目录
+        # （内置快照已有完整目录，不急），先让咪咕稳稳播；
+        # 快照失效、目录明显残缺时不延迟，尽快补齐。
+        gulu_delayed = (_merged_started_at[0]
+                        and now - _merged_started_at[0] < _MERGED_BG_DELAY
+                        and len(_merged_state["gulu"]) >= 300)
+        if not gulu_delayed and (
+                force or now - _merged_state["gulu_at"] > _GL_GULU_TTL):
             jobs.append(_merged_fetch_gulu_retry)
         threads = []
         for job in jobs:
@@ -1869,16 +1879,28 @@ def _merged_refresh_async():
 
 
 _merged_prewarmed = [False]
+# 咕噜后台任务延迟秒数：先加载咪咕，咕噜目录/会话在后面慢慢来。
+# 现签只在点到咕噜线（/gplay/）时触发那一个台，绝不批量预签。
+_MERGED_BG_DELAY = 90
+_merged_started_at = [0]
 
 
 def _merged_prewarm():
     if _merged_prewarmed[0]:
         return
     _merged_prewarmed[0] = True
-    _merged_cache_load()
+    _merged_started_at[0] = time.time()
 
     def _loop():
+        # 本地缓存只是读文件，不占网络，立即加载让名单更新鲜；
+        # 内置快照已保证冷启动首出完整名单。
         _merged_cache_load()
+        # 延迟启动咕噜：目录刷新和会话预热都等咪咕先稳。
+        # 快照失效（目录残缺）时只等 15 秒，尽快补齐不丢台。
+        if len(_merged_state["gulu"]) >= 300:
+            time.sleep(_MERGED_BG_DELAY)
+        else:
+            time.sleep(15)
         try:
             if _gl_proto_lock.acquire(timeout=20):
                 try:
@@ -1918,8 +1940,8 @@ def _merged_extra_group(name):
 
 
 def _merged_m3u_text(host):
-    # 名单绝不等：已有数据立即出（冷启动先咪咕+爬虫），
-    # 咕噜目录 init 时已后台预热，拉齐后下次进直播即完整。
+    # 名单绝不等：已有数据立即出（冷启动咪咕+内置快照秒出完整名单），
+    # 咕噜目录延迟 90 秒后才后台刷新，不和咪咕抢启动。
     now = time.time()
     if (now - _merged_state["crawler_at"] > _GL_CRAWLER_TTL
             or now - _merged_state["gulu_at"] > _GL_GULU_TTL

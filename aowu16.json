@@ -20,6 +20,15 @@
       "changeable": 0
     },
     {
+      "key": "虎牙轮播",
+      "name": "虎牙轮播",
+      "type": 3,
+      "api": "./py/虎牙轮播.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0
+    },
+    {
       "key": "Wangwang",
       "name": "旺旺",
       "type": 3,

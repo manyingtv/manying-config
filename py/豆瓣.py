@@ -286,6 +286,9 @@ class _MgHandler(_MgBaseHandler):
                 body = _mg_m3u_text(host).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-mpegURL")
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.send_header("Pragma", "no-cache")
+                self.send_header("Expires", "0")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -304,6 +307,9 @@ class _MgHandler(_MgBaseHandler):
                 body = _merged_m3u_text(host).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-mpegURL")
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.send_header("Pragma", "no-cache")
+                self.send_header("Expires", "0")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -343,12 +349,12 @@ def _mg_start_server():
     if _mg_server_started:
         return
     _mg_server_started = True
+    _merged_prewarm()
     try:
         srv = _MgServer(("0.0.0.0", _MG_PORT), _MgHandler)
         t = _mg_threading.Thread(target=srv.serve_forever)
         t.daemon = True
         t.start()
-        _merged_prewarm()
     except Exception:
         pass
 
@@ -1147,6 +1153,8 @@ _GL_CRAWLER_URLS = ("https://manyingtv.github.io/zijia-iptv/result.m3u",
 _GL_CRAWLER_TTL = 3600
 _GL_GULU_TTL = 21600
 _merged_lock = _mg_threading.Lock()
+_gl_proto_lock = _mg_threading.Lock()
+_merged_refresh_lock = _mg_threading.Lock()
 _merged_state = {"crawler": [], "crawler_at": 0,
                  "gulu": [], "gulu_at": 0, "proto": None}
 _merged_refreshing = [False]
@@ -1229,7 +1237,7 @@ def _merged_gulu_proto():
 
 
 def _merged_fetch_gulu():
-    with _merged_lock:
+    with _gl_proto_lock:
         proto = _merged_gulu_proto()
         items, page = [], 1
         while True:
@@ -1257,26 +1265,34 @@ def _merged_fetch_gulu():
                                      "parser_id": s.get("parser_id", 0),
                                      "ep_id": ep["id"]})
         if channels:
-            _merged_state["gulu"] = channels
-            _merged_state["gulu_at"] = time.time()
+            with _merged_lock:
+                _merged_state["gulu"] = channels
+                _merged_state["gulu_at"] = time.time()
         return channels
 
 
 def _merged_refresh(force=False):
-    now = time.time()
-    jobs = []
-    if force or now - _merged_state["crawler_at"] > _GL_CRAWLER_TTL:
-        jobs.append(_merged_fetch_crawler)
-    if force or now - _merged_state["gulu_at"] > _GL_GULU_TTL:
-        jobs.append(_merged_fetch_gulu_retry)
-    threads = []
-    for job in jobs:
-        t = _mg_threading.Thread(target=_merged_safe, args=(job,))
-        t.daemon = True
-        t.start()
-        threads.append(t)
-    for t in threads:
-        t.join()
+    with _merged_refresh_lock:
+        if _merged_refreshing[0]:
+            return
+        _merged_refreshing[0] = True
+    try:
+        now = time.time()
+        jobs = []
+        if force or now - _merged_state["crawler_at"] > _GL_CRAWLER_TTL:
+            jobs.append(_merged_fetch_crawler)
+        if force or now - _merged_state["gulu_at"] > _GL_GULU_TTL:
+            jobs.append(_merged_fetch_gulu_retry)
+        threads = []
+        for job in jobs:
+            t = _mg_threading.Thread(target=_merged_safe, args=(job,))
+            t.daemon = True
+            t.start()
+            threads.append(t)
+        for t in threads:
+            t.join()
+    finally:
+        _merged_refreshing[0] = False
 
 
 def _merged_safe(job):
@@ -1290,7 +1306,7 @@ def _merged_fetch_gulu_retry():
     try:
         _merged_fetch_gulu()
     except Exception:
-        with _merged_lock:
+        with _gl_proto_lock:
             proto = _merged_state.get("proto")
             if proto is not None:
                 proto.reset_session()
@@ -1298,25 +1314,25 @@ def _merged_fetch_gulu_retry():
 
 
 def _merged_refresh_async():
-    if _merged_refreshing[0]:
-        return
-    _merged_refreshing[0] = True
-
-    def _run():
-        try:
-            _merged_refresh()
-        finally:
-            _merged_refreshing[0] = False
-    t = _mg_threading.Thread(target=_run)
+    t = _mg_threading.Thread(target=_merged_refresh)
     t.daemon = True
     t.start()
 
 
+_merged_prewarmed = [False]
+
+
 def _merged_prewarm():
+    if _merged_prewarmed[0]:
+        return
+    _merged_prewarmed[0] = True
+
     def _loop():
         _merged_refresh(force=True)
         while True:
-            time.sleep(3600)
+            # 每分钟检查一次：TTL 内的不重拉；咕噜/爬虫缺失时
+            # 尽快重试补齐，不等整点（冷启动失败不能缺一小时）。
+            time.sleep(60)
             _merged_refresh()
     t = _mg_threading.Thread(target=_loop)
     t.daemon = True
@@ -1342,30 +1358,23 @@ def _merged_extra_group(name):
 
 
 def _merged_m3u_text(host):
+    # 名单绝不等：已有数据立即出（冷启动先咪咕+爬虫），
+    # 咕噜目录 init 时已后台预热，拉齐后下次进直播即完整。
     now = time.time()
     if (now - _merged_state["crawler_at"] > _GL_CRAWLER_TTL
-            or now - _merged_state["gulu_at"] > _GL_GULU_TTL):
+            or now - _merged_state["gulu_at"] > _GL_GULU_TTL
+            or not _merged_state["crawler"]
+            or not _merged_state["gulu"]):
         _merged_refresh_async()
-    if not _merged_state["crawler"] or not _merged_state["gulu"]:
-        # 冷启动竞态：爬虫名单几秒就到、咕噜目录要几十秒，
-        # 不等齐就出名单会整批缺咕噜线（广西卫视只剩爬虫一条），
-        # 且壳会缓存这份残缺名单。等刷新完成再出名单，
-        # 上限 60 秒（仅冷启动首拉），超时按已有数据出。
-        _merged_refresh_async()
-        deadline = time.time() + 60
-        while time.time() < deadline:
-            if _merged_state["crawler"] and _merged_state["gulu"]:
-                break
-            if not _merged_refreshing[0]:
-                break
-            time.sleep(0.5)
+    crawler = list(_merged_state["crawler"])
+    gulu_channels = list(_merged_state["gulu"])
     migu = _merged_migu_map()
     gulu = {}
-    for idx, ch in enumerate(_merged_state["gulu"]):
+    for idx, ch in enumerate(gulu_channels):
         gulu.setdefault(_merged_norm(ch["name"]), idx)
     groups = []
     channels = {}
-    for group, name, logo, url in _merged_state["crawler"]:
+    for group, name, logo, url in crawler:
         key = _merged_norm(name)
         if key not in channels:
             channels[key] = {"group": group, "name": name,
@@ -1382,7 +1391,7 @@ def _merged_m3u_text(host):
                            "urls": []}
     for key, idx in gulu.items():
         if key not in channels and key not in extras:
-            ch = _merged_state["gulu"][idx]
+            ch = gulu_channels[idx]
             extras[key] = {"group": _merged_extra_group(ch["name"]),
                            "name": ch["name"], "logo": "", "urls": []}
     for ch in extras.values():
@@ -1407,10 +1416,9 @@ def _merged_m3u_text(host):
             urls.extend(ch["urls"])
             if not urls:
                 continue
-            logo = ch["logo"] or (migu[key].get("pic", "") if key in migu else "")
             for url in urls:
-                lines.append('#EXTINF:-1 tvg-logo="%s" group-title="%s",%s'
-                             % (logo, group, ch["name"]))
+                lines.append('#EXTINF:-1 group-title="%s",%s'
+                             % (group, ch["name"]))
                 lines.append(url)
     return "\n".join(lines) + "\n"
 
@@ -1425,7 +1433,7 @@ def _merged_gulu_resolve(idx):
     last_err = None
     for attempt in range(2):
         try:
-            with _merged_lock:
+            with _gl_proto_lock:
                 proto = _merged_gulu_proto()
                 url = proto.play(ch["parser_id"], ch["ep_id"])
             if url and url.startswith("http"):
@@ -1434,7 +1442,7 @@ def _merged_gulu_resolve(idx):
         except Exception as err:
             last_err = err
             try:
-                with _merged_lock:
+                with _gl_proto_lock:
                     proto = _merged_state.get("proto")
                     if proto is not None:
                         proto.reset_session()

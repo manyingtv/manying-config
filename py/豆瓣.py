@@ -359,10 +359,24 @@ class _MgHandler(_MgBaseHandler):
                     self.send_header("Cache-Control",
                                      "no-cache, no-store, must-revalidate")
                     self.end_headers()
+            elif self.path.startswith("/hseg/"):
+                parts = self.path.split("/hseg/")[1].split("?")[0].split("/", 1)
+                data = _hy_seg_serve(parts[0].strip(), parts[1].strip()) \
+                    if len(parts) == 2 else b""
+                if data:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "video/MP2T")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
             elif self.path.startswith("/hhls/"):
                 rid = self.path.split("/hhls/")[1].split("?")[0].strip()
                 rid = rid[:-5] if rid.endswith(".m3u8") else rid
-                body = _hy_hls_playlist(rid)
+                host = self.headers.get("Host") or ("127.0.0.1:%d" % _MG_PORT)
+                body = _hy_hls_playlist(rid, host)
                 if body:
                     data = body.encode("utf-8")
                     self.send_response(200)
@@ -2328,11 +2342,57 @@ def _hy_flv_candidates(stream):
     return out
 
 
-def _hy_resolve(rid, host):
-    """点台现签：先验 HLS（分片续播不断流），再验 FLV，死了快速兜底。
+_HY_NODE_CACHE = {}
 
-    实测 FLV 长连接会被 CDN 中途断开（电视断流自动换台），HLS 分片
-    可持续；HLS 走本地 /hhls 代理播放列表，每次轮询现签续签。
+
+def _hy_seg_ok(playlist_url, text):
+    """验最后一个分片真能拉：播放列表 200 不等于分片活。
+
+    实测 hs 节点列表 200、分片立即 404，旧逻辑只验列表就放行，
+    播放器拉不到分片转圈后自动换台。只认分片拉得到的那条线。
+    """
+    segs = [l.strip() for l in text.splitlines()
+            if l.strip() and not l.strip().startswith("#")]
+    if not segs:
+        return False
+    try:
+        status, body = _hy_fetch(
+            urllib.parse.urljoin(playlist_url, segs[-1]),
+            timeout=3, limit=4096)
+        return status == 200 and len(body) > 0
+    except Exception:
+        return False
+
+
+def _hy_pick_hls(rid, stream):
+    """挑分片真活的 HLS 线，好节点优先，记住好节点，返回 (url, text)。
+
+    列表只有 1-3 个分片，轮询慢就断供；并行验触发风控全灭，只能串行、好节点排第一。
+    """
+    cands = _hy_hls_candidates(stream)[:2]
+    hit = _HY_NODE_CACHE.get(rid)
+    if hit and time.time() - hit[0] < 120:
+        cands.sort(key=lambda u: 0 if urllib.parse.urlparse(u).netloc
+                   == hit[1] else 1)
+    for u in cands:
+        try:
+            status, body = _hy_fetch(u, timeout=4)
+            text = body.decode("utf-8", "ignore")
+            if status == 200 and "#EXTM3U" in text and ".ts" in text \
+                    and _hy_seg_ok(u, text):
+                _HY_NODE_CACHE[rid] = (
+                    time.time(), urllib.parse.urlparse(u).netloc)
+                return u, text
+        except Exception:
+            continue
+    return "", ""
+
+
+def _hy_resolve(rid, host):
+    """点台现签：只放行分片真活的 HLS，走本地 /hhls 代理续签。
+
+    FLV 长连接会被 CDN 中途断开，不再当兜底抢在中转前面；
+    HLS 全死回空，handler 自动跳 metshop 中转。
     """
     rid = (rid or "").strip()
     if not rid.isdigit():
@@ -2340,26 +2400,50 @@ def _hy_resolve(rid, host):
     stream = _hy_api_stream(rid)
     if not stream:
         return ""
-    for u in _hy_hls_candidates(stream)[:2]:
-        try:
-            status, body = _hy_fetch(u, timeout=3)
-            text = body.decode("utf-8", "ignore")
-            if status == 200 and "#EXTM3U" in text and ".ts" in text:
-                return "http://%s/hhls/%s.m3u8" % (host, rid)
-        except Exception:
-            continue
-    for u in _hy_flv_candidates(stream)[:3]:
-        try:
-            status, body = _hy_fetch(u, timeout=3, limit=4096)
-            if status == 200 and body[:3] == b"FLV":
-                return u
-        except Exception:
-            continue
+    u, _text = _hy_pick_hls(rid, stream)
+    if u:
+        return "http://%s/hhls/%s.m3u8" % (host, rid)
     return ""
 
 
-def _hy_hls_playlist(rid):
-    """本地代理 HLS 播放列表：每次轮询现取签名列表，分片改绝对地址。
+_HY_SEG_URL = {}
+_HY_SEG_DATA = {}
+
+
+def _hy_seg_prefetch(key, url):
+    try:
+        status, body = _hy_fetch(url, timeout=6, limit=8388608)
+        if status == 200 and body:
+            _HY_SEG_DATA[key] = (time.time(), body)
+    except Exception:
+        pass
+
+
+def _hy_seg_serve(rid, name):
+    """分片本地缓存：列表一出就预取，播放器来拿时已在本地。
+
+    分片窗口只有几秒，播放器直拉上游常 404；本地预取抢在过期前。
+    """
+    key = (rid, name)
+    for _ in range(30):
+        hit = _HY_SEG_DATA.get(key)
+        if hit:
+            return hit[1]
+        url = _HY_SEG_URL.get(key)
+        if not url:
+            return b""
+        time.sleep(0.2)
+    url = _HY_SEG_URL.get(key)
+    if url:
+        _hy_seg_prefetch(key, url)
+        hit = _HY_SEG_DATA.get(key)
+        if hit:
+            return hit[1]
+    return b""
+
+
+def _hy_hls_playlist(rid, host="127.0.0.1:18977"):
+    """本地代理 HLS 播放列表：现取签名列表，分片改本地缓存地址并预取。
 
     签名过期（403）时强制刷新接口再取一次，避免播一半断流。
     """
@@ -2368,27 +2452,35 @@ def _hy_hls_playlist(rid):
         return ""
     for force in (False, True):
         stream = _hy_api_stream(rid, force=force)
-        for u in _hy_hls_candidates(stream)[:2]:
-            try:
-                status, body = _hy_fetch(u, timeout=4)
-                text = body.decode("utf-8", "ignore")
-                if status != 200 or "#EXTM3U" not in text:
-                    continue
-                out = []
-                for line in text.splitlines():
-                    s = line.strip()
-                    if s and not s.startswith("#"):
-                        out.append(urllib.parse.urljoin(u, s))
-                    elif 'URI="' in s:
-                        pre, _, rest = s.partition('URI="')
-                        uri, _, post = rest.partition('"')
-                        out.append(pre + 'URI="'
-                                   + urllib.parse.urljoin(u, uri) + '"' + post)
-                    else:
-                        out.append(line)
-                return "\n".join(out) + "\n"
-            except Exception:
-                continue
+        u, text = _hy_pick_hls(rid, stream)
+        if u:
+            out = []
+            for line in text.splitlines():
+                s = line.strip()
+                if s and not s.startswith("#"):
+                    full = urllib.parse.urljoin(u, s)
+                    name = urllib.parse.urlparse(full).path.rsplit("/", 1)[-1]
+                    key = (rid, name)
+                    if _HY_SEG_URL.get(key) != full:
+                        _HY_SEG_URL[key] = full
+                        _mg_threading.Thread(
+                            target=_hy_seg_prefetch, args=(key, full),
+                            daemon=True).start()
+                    out.append("http://%s/hseg/%s/%s" % (host, rid, name))
+                elif 'URI="' in s:
+                    pre, _, rest = s.partition('URI="')
+                    uri, _, post = rest.partition('"')
+                    out.append(pre + 'URI="'
+                               + urllib.parse.urljoin(u, uri) + '"' + post)
+                else:
+                    out.append(line)
+            # 清理旧分片缓存，只留最近的
+            now = time.time()
+            for k in [k for k, v in _HY_SEG_DATA.items()
+                      if now - v[0] > 120]:
+                _HY_SEG_DATA.pop(k, None)
+                _HY_SEG_URL.pop(k, None)
+            return "\n".join(out) + "\n"
     return ""
 
 

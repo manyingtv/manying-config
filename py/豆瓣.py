@@ -279,6 +279,8 @@ def _mg_m3u_text(host):
 
 
 class _MgHandler(_MgBaseHandler):
+    timeout = 20
+
     def do_GET(self):
         try:
             if self.path.startswith("/migu.m3u"):
@@ -1202,6 +1204,7 @@ _GL_CRAWLER_TTL = 3600
 _GL_GULU_TTL = 21600
 _merged_lock = _mg_threading.Lock()
 _gl_proto_lock = _mg_threading.Lock()
+_gl_play_sem = _mg_threading.BoundedSemaphore(2)
 _merged_refresh_lock = _mg_threading.Lock()
 _merged_state = {"crawler": [], "crawler_at": 0,
                  "gulu": [], "gulu_at": 0, "proto": None}
@@ -2072,6 +2075,15 @@ def _merged_gulu_resolve_verified(key):
     ch = _merged_gulu_channel(key)
     if not ch:
         return ""
+    if not _gl_play_sem.acquire(timeout=3):
+        return _merged_crawler_fallback(ch.get("name", ""))
+    try:
+        return _merged_gulu_resolve_verified_inner(key, ch)
+    finally:
+        _gl_play_sem.release()
+
+
+def _merged_gulu_resolve_verified_inner(key, ch):
     deadline = time.time() + 7
     for _attempt in range(2):
         url = _merged_gulu_resolve(key)

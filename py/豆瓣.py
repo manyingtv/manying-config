@@ -319,7 +319,8 @@ class _MgHandler(_MgBaseHandler):
                     self.end_headers()
             elif self.path.startswith("/hplay/"):
                 rid = self.path.split("/hplay/")[1].split("?")[0].strip()
-                url = _hy_resolve(rid)
+                # 现签失败自动兜底跳中转线，用户无感；中转也无才回错误
+                url = _hy_resolve(rid) or _hy_fallback(rid)
                 if url:
                     self.send_response(302)
                     self.send_header("Location", url)
@@ -359,7 +360,8 @@ def _mg_start_server():
 # 点台时咪咕线现算、咕噜线现走协议取址（地址时效约 60 秒），302 跳官方；
 # 爬虫线直达原地址。爬虫名单每小时刷新，拉不到用上次缓存。
 # 明星轮播：爬虫中转线地址里带虎牙房间号，点台现调虎牙接口取流名，
-# 钉 AL 节点 https FLV 原画作源一，中转线降源二备胎。
+# 钉 AL 节点 https FLV 原画作源一，中转线降源二备胎；现签失败
+# （取址空/超时/重试仍失败）自动 302 跳中转线兜底，用户无感。
 import secrets as _gl_secrets
 import zlib as _gl_zlib
 import gzip as _gl_gzip
@@ -1451,6 +1453,13 @@ def _hy_resolve(rid):
                     return url
         except Exception:
             pass
+    return ""
+
+
+def _hy_fallback(rid):
+    rid = (rid or "").strip()
+    if rid.isdigit():
+        return "https://live.metshop.top/huya/" + rid
     return ""
 
 

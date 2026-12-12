@@ -2496,11 +2496,163 @@ def _hy_hls_playlist(rid, host="127.0.0.1:18977"):
     return ""
 
 
-def _hy_flv_proxy(handler, rid):
-    """本地 FLV 代理拼接：上游断流自动重连续写，防播一半停。
+import queue as _hy_queue
 
-    签名有效期 24 小时，中途停是 CDN 断长连接不是签名过期；
-    重连沿用同签名地址，403 才强制重签。续写时剥掉 FLV 头。
+
+class _HyFlvSplicer(object):
+    """FLV tag 级拼接：时间戳单调、重叠跳过、半个 tag 丢弃。
+
+    实测虎牙 AL FLV 每条连接先突发几秒数据再被 CDN 断开，重连
+    新流起点比上一段末尾倒退约 4.8 秒（CDN 初始缓冲）。裸拼接
+    时间戳倒退，播放器卡住转圈。拼接规则：
+    - 只输出完整 tag，断流时半个 tag 直接丢弃；
+    - 重连与上一段重叠时跳过已发过的 tag（同一时间轴，解码
+      状态连续），不重复不倒退；
+    - 重连出现时间空洞时重写时间戳偏移把空洞合上；
+    - 输出时间戳从 0 起单调递增（每类 tag 各自单调）。
+    """
+
+    def __init__(self):
+        self.buf = bytearray()
+        self.header_done = False
+        self.seg_first = True       # 本段第一个 media tag 待定偏移
+        self.offset = None          # out_ts = in_ts + offset
+        self.last_in = {}           # 上一段各类型最后 in_ts
+        self.last_out = {}          # 各类型最后 out_ts
+        self.seg_last_in = {}
+        self.sent_any = False
+
+    def new_segment(self):
+        if self.seg_last_in:
+            self.last_in = dict(self.seg_last_in)
+        self.seg_last_in = {}
+        self.buf = bytearray()
+        self.header_done = False
+        self.seg_first = True
+
+    def feed(self, data):
+        """喂入上游字节，返回可输出的完整 tag 字节列表。"""
+        self.buf += data
+        out = []
+        if not self.header_done:
+            if len(self.buf) < 13:
+                return out
+            if self.buf[:3] != b"FLV":
+                raise ValueError("not flv")
+            if not self.sent_any:
+                out.append(bytes(self.buf[:13]))
+            del self.buf[:13]
+            self.header_done = True
+        while len(self.buf) >= 11:
+            t = self.buf[0]
+            size = int.from_bytes(self.buf[1:4], "big")
+            if t not in (8, 9, 18) or size > 10485760:
+                raise ValueError("bad tag")
+            total = 11 + size + 4
+            if len(self.buf) < total:
+                break
+            tag = bytearray(self.buf[:total])
+            del self.buf[:total]
+            ts = int.from_bytes(tag[4:7], "big") | (tag[7] << 24)
+            body = tag[11:11 + size]
+            is_seq = (t == 9 and size > 1 and body[0] == 0x17
+                      and body[1] == 0) or \
+                     (t == 8 and size > 1 and body[0] == 0xAF
+                      and body[1] == 0)
+            if t == 18:
+                if self.sent_any:
+                    continue            # 重连的 metadata 丢弃
+                self._rewrite(tag, 0)
+                out.append(bytes(tag))
+                continue
+            if self.seg_first:
+                self.seg_first = False
+                prev_max = max(self.last_in.values()) \
+                    if self.last_in else None
+                if prev_max is None:
+                    self.offset = -ts
+                elif ts > prev_max:
+                    # 时间空洞：偏移合上空洞，接在上一段后面
+                    self.offset = max(self.last_out.values()) + 40 - ts
+                # 重叠：沿用上一段 offset，下面按 last_in 跳过已发 tag
+            self.seg_last_in[t] = ts
+            if is_seq:
+                if self.sent_any and ts <= self.last_in.get(t, -1):
+                    continue            # 重叠段的序列头丢弃
+                out_ts = max(self.last_out.get(t, 0), ts + self.offset)
+                self._rewrite(tag, out_ts)
+                out.append(bytes(tag))
+                continue
+            if ts <= self.last_in.get(t, -1):
+                continue                # 已发过的内容，跳过
+            out_ts = ts + self.offset
+            if out_ts <= self.last_out.get(t, -1):
+                continue                # 单调护栏
+            self.last_out[t] = out_ts
+            self.sent_any = True
+            self._rewrite(tag, out_ts)
+            out.append(bytes(tag))
+        return out
+
+    @staticmethod
+    def _rewrite(tag, out_ts):
+        out_ts = max(0, int(out_ts)) & 0xFFFFFFFF
+        tag[4:7] = (out_ts & 0xFFFFFF).to_bytes(3, "big")
+        tag[7] = (out_ts >> 24) & 0xFF
+
+
+def _hy_flv_producer(rid, url, q, stop, queued):
+    """后台拉上游 FLV 拼接续流，tag 进队列；断流自动重连。"""
+    splicer = _HyFlvSplicer()
+    fails = 0
+
+    def put(item):
+        q.put(item)
+        queued[0] += len(item) if item else 0
+        while queued[0] > 16777216 and not stop.is_set():
+            time.sleep(0.2)             # 背压：队列超 16MB 暂停拉取
+
+    try:
+        while fails < 5 and not stop.is_set():
+            got = False
+            try:
+                req = urllib.request.Request(
+                    url, headers={"User-Agent": _HY_UA,
+                                  "Referer": "https://www.huya.com/"})
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    splicer.new_segment()
+                    while not stop.is_set():
+                        data = resp.read(65536)
+                        if not data:
+                            break
+                        got = True
+                        for tag in splicer.feed(data):
+                            put(tag)
+                            if stop.is_set():
+                                break
+            except Exception as exc:
+                code = getattr(exc, "code", None)
+                if code in (403, 404):
+                    _HY_CACHE.pop(rid, None)
+                    new_url = _hy_resolve(rid, "")
+                    if new_url:
+                        url = new_url
+            if got:
+                fails = 0
+            else:
+                fails += 1
+            if not stop.is_set() and fails < 5:
+                time.sleep(0.3)
+    finally:
+        q.put(None)
+
+
+def _hy_flv_proxy(handler, rid):
+    """本地 FLV 代理拼接：预缓冲后出流，上游断流后台重连续写。
+
+    裸拼接时间戳倒退约 4.8 秒播放器必卡；拼接器做 tag 级
+    重叠跳过与时间戳重写。先预缓冲约 1.5 秒媒体再出流，
+    重连空档靠队列缓存垫。预缓冲失败自动跳中转线。
     """
     rid = (rid or "").strip()
     if not rid.isdigit():
@@ -2513,45 +2665,65 @@ def _hy_flv_proxy(handler, rid):
         handler.send_header("Location", _hy_fallback(rid))
         handler.end_headers()
         return
+    q = _hy_queue.Queue()
+    stop = _mg_threading.Event()
+    queued = [0]
+    _mg_threading.Thread(target=_hy_flv_producer,
+                         args=(rid, url, q, stop, queued),
+                         daemon=True).start()
+    # 预缓冲：攒够约 1MB 或等满 6 秒；上游全死则跳中转
+    pre = []
+    pre_bytes = 0
+    deadline = time.time() + 6
+    ended = False
+    while pre_bytes < 1048576 and time.time() < deadline:
+        try:
+            item = q.get(timeout=max(0.1, deadline - time.time()))
+        except Exception:
+            break
+        if item is None:
+            ended = True
+            break
+        pre.append(item)
+        pre_bytes += len(item)
+    if pre_bytes < 65536:
+        stop.set()
+        handler.send_response(302)
+        handler.send_header("Location", _hy_fallback(rid))
+        handler.send_header("Cache-Control", "no-cache, no-store")
+        handler.end_headers()
+        return
     handler.send_response(200)
     handler.send_header("Content-Type", "video/x-flv")
     handler.send_header("Cache-Control", "no-cache, no-store")
     handler.end_headers()
-    first = True
-    fails = 0
-    while fails < 5:
-        try:
-            req = urllib.request.Request(
-                url, headers={"User-Agent": _HY_UA,
-                              "Referer": "https://www.huya.com/"})
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                buf = b""
-                got = False
-                while True:
-                    data = resp.read(65536)
-                    if not data:
-                        break
-                    got = True
-                    if not first and len(buf) < 13:
-                        buf += data
-                        if len(buf) <= 13:
-                            continue
-                        data = buf[13:]
-                        buf = b""
-                    handler.wfile.write(data)
-                if got:
-                    first = False
-                    fails = 0
-                else:
-                    fails += 1
-        except Exception:
-            fails += 1
-            # 403/失效才重签，普通断流沿用同地址重连
-            _HY_CACHE.pop(rid, None)
-            new_url = _hy_resolve(rid, "")
-            if new_url:
-                url = new_url
-            time.sleep(0.5)
+    try:
+        for item in pre:
+            handler.wfile.write(item)
+            queued[0] -= len(item)
+        handler.wfile.flush()
+        while not ended:
+            item = q.get()
+            if item is None:
+                break
+            handler.wfile.write(item)
+            queued[0] -= len(item)
+            # 排空队列里现成的 tag 一起写，减少 flush 次数
+            while True:
+                try:
+                    item = q.get_nowait()
+                except Exception:
+                    break
+                if item is None:
+                    ended = True
+                    break
+                handler.wfile.write(item)
+                queued[0] -= len(item)
+            handler.wfile.flush()
+    except Exception:
+        pass                            # 播放器断开，停生产者
+    finally:
+        stop.set()
 
 
 def _hy_fallback(rid):

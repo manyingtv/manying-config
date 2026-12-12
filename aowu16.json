@@ -20,10 +20,10 @@
       "changeable": 0
     },
     {
-      "key": "虎牙轮播",
-      "name": "虎牙轮播",
+      "key": "YY轮播",
+      "name": "YY轮播",
       "type": 3,
-      "api": "./py/虎牙轮播.py",
+      "api": "./py/YY轮播.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 0

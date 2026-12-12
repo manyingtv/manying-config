@@ -325,8 +325,9 @@ class _MgHandler(_MgBaseHandler):
                     self.end_headers()
             elif self.path.startswith("/hplay/"):
                 rid = self.path.split("/hplay/")[1].split("?")[0].strip()
+                host = self.headers.get("Host") or ("127.0.0.1:%d" % _MG_PORT)
                 # 现签失败自动兜底跳中转线，用户无感；中转也无才回错误
-                url = _hy_resolve(rid) or _hy_fallback(rid)
+                url = _hy_resolve(rid, host) or _hy_fallback(rid)
                 if url:
                     self.send_response(302)
                     self.send_header("Location", url)
@@ -334,6 +335,28 @@ class _MgHandler(_MgBaseHandler):
                 else:
                     self.send_response(502)
                     self.end_headers()
+            elif self.path.startswith("/hhls/"):
+                rid = self.path.split("/hhls/")[1].split("?")[0].strip()
+                rid = rid[:-5] if rid.endswith(".m3u8") else rid
+                body = _hy_hls_playlist(rid)
+                if body:
+                    data = body.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-mpegURL")
+                    self.send_header("Cache-Control",
+                                     "no-cache, no-store, must-revalidate")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                else:
+                    url = _hy_fallback(rid)
+                    if url:
+                        self.send_response(302)
+                        self.send_header("Location", url)
+                        self.end_headers()
+                    else:
+                        self.send_response(502)
+                        self.end_headers()
             else:
                 self.send_response(404)
                 self.end_headers()
@@ -1159,6 +1182,71 @@ _merged_state = {"crawler": [], "crawler_at": 0,
                  "gulu": [], "gulu_at": 0, "proto": None}
 _merged_refreshing = [False]
 
+# 目录持久缓存：上次拉到的咕噜目录/爬虫名单落盘，冷启动先用缓存
+# 秒出完整名单，后台再刷新。咕噜握手偶发超时十几秒，不能让用户等。
+import os as _merged_os
+import tempfile as _merged_tempfile
+
+
+def _merged_cache_paths():
+    dirs = []
+    try:
+        dirs.append(_merged_os.path.dirname(_merged_os.path.abspath(__file__)))
+    except Exception:
+        pass
+    try:
+        dirs.append(_merged_tempfile.gettempdir())
+    except Exception:
+        pass
+    try:
+        dirs.append(_merged_os.getcwd())
+    except Exception:
+        pass
+    out = []
+    for d in dirs:
+        p = _merged_os.path.join(d, ".merged_live_cache.json")
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def _merged_cache_load():
+    for p in _merged_cache_paths():
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            gulu = data.get("gulu") or []
+            crawler = [tuple(x) for x in (data.get("crawler") or [])]
+            if gulu or crawler:
+                with _merged_lock:
+                    if gulu and not _merged_state["gulu"]:
+                        _merged_state["gulu"] = gulu
+                    if crawler and not _merged_state["crawler"]:
+                        _merged_state["crawler"] = crawler
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _merged_cache_save():
+    try:
+        with _merged_lock:
+            data = {"gulu": list(_merged_state["gulu"]),
+                    "crawler": [list(x) for x in _merged_state["crawler"]]}
+        if not data["gulu"] and not data["crawler"]:
+            return
+        text = json.dumps(data, ensure_ascii=False)
+        for p in _merged_cache_paths():
+            try:
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(text)
+                return
+            except Exception:
+                continue
+    except Exception:
+        pass
+
 _MERGED_ALIAS = {
     "中国农林卫视": "农林卫视",
     "上海新闻综合": "上视新闻综合",
@@ -1222,13 +1310,14 @@ def _merged_fetch_crawler():
         with _merged_lock:
             _merged_state["crawler"] = best
             _merged_state["crawler_at"] = time.time()
+        _merged_cache_save()
     return best
 
 
 def _merged_gulu_proto():
     proto = _merged_state.get("proto")
     if proto is None:
-        proto = _GlProtocol(timeout=8)
+        proto = _GlProtocol(timeout=5)
         _merged_state["proto"] = proto
     if not proto.session_id:
         proto.handshake()
@@ -1268,6 +1357,7 @@ def _merged_fetch_gulu():
             with _merged_lock:
                 _merged_state["gulu"] = channels
                 _merged_state["gulu_at"] = time.time()
+            _merged_cache_save()
         return channels
 
 
@@ -1303,14 +1393,22 @@ def _merged_safe(job):
 
 
 def _merged_fetch_gulu_retry():
-    try:
-        _merged_fetch_gulu()
-    except Exception:
-        with _gl_proto_lock:
-            proto = _merged_state.get("proto")
-            if proto is not None:
-                proto.reset_session()
-        _merged_fetch_gulu()
+    # 握手偶发超时：重置会话快速重试 3 次，不等下一分钟检查。
+    for attempt in range(3):
+        try:
+            if _merged_fetch_gulu():
+                return
+        except Exception:
+            pass
+        try:
+            with _gl_proto_lock:
+                proto = _merged_state.get("proto")
+                if proto is not None:
+                    proto.reset_session()
+        except Exception:
+            pass
+        if attempt < 2:
+            time.sleep(2)
 
 
 def _merged_refresh_async():
@@ -1326,13 +1424,16 @@ def _merged_prewarm():
     if _merged_prewarmed[0]:
         return
     _merged_prewarmed[0] = True
+    _merged_cache_load()
 
     def _loop():
+        _merged_cache_load()
         _merged_refresh(force=True)
         while True:
-            # 每分钟检查一次：TTL 内的不重拉；咕噜/爬虫缺失时
-            # 尽快重试补齐，不等整点（冷启动失败不能缺一小时）。
-            time.sleep(60)
+            # 缺失时 15 秒一查快速补齐；齐了每分钟检查 TTL。
+            missing = (not _merged_state["gulu"]
+                       or not _merged_state["crawler"])
+            time.sleep(15 if missing else 60)
             _merged_refresh()
     t = _mg_threading.Thread(target=_loop)
     t.daemon = True
@@ -1458,34 +1559,142 @@ _HY_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
           "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 
 
-def _hy_resolve(rid):
-    rid = (rid or "").strip()
-    if not rid.isdigit():
-        return ""
+_HY_CACHE = {}
+_HY_CACHE_TTL = 25
+
+
+def _hy_api_stream(rid, force=False):
+    """调虎牙接口取 stream，25 秒缓存防频繁调用被限。"""
+    now = time.time()
+    hit = _HY_CACHE.get(rid)
+    if hit and not force and now - hit[0] < _HY_CACHE_TTL:
+        return hit[1]
+    stream = {}
     for _attempt in range(2):
         try:
             req = urllib.request.Request(
                 _HY_API + rid,
                 headers={"User-Agent": _HY_UA,
-                         "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=8) as resp:
+                         "Accept": "application/json, text/plain, */*",
+                         "Accept-Language": "zh-CN,zh;q=0.9",
+                         "Referer": "https://www.huya.com/" + rid})
+            with urllib.request.urlopen(req, timeout=5) as resp:
                 raw = resp.read().decode("utf-8", "ignore")
             data = json.loads(raw).get("data", {}) or {}
             stream = data.get("stream", {}) or {}
-            lines = (stream.get("flv", {}) or {}).get("multiLine", []) or []
-            for line in lines:
-                u = line.get("url", "")
-                if not u:
-                    continue
-                parts = urllib.parse.urlparse(u)
-                if parts.path.endswith(".flv"):
-                    # 钉 AL 节点、https、FLV 原画（无档位参数），保留现签参数
-                    url = "https://al.flv.huya.com" + parts.path
-                    if parts.query:
-                        url += "?" + parts.query
-                    return url
+            if stream:
+                break
         except Exception:
-            pass
+            stream = {}
+    if stream:
+        _HY_CACHE[rid] = (now, stream)
+    return stream
+
+
+def _hy_lines(stream, kind):
+    lines = (stream.get(kind, {}) or {}).get("multiLine", []) or []
+    out = []
+    for line in lines:
+        u = (line.get("url", "") or "").strip()
+        if u.startswith("//"):
+            u = "https:" + u
+        elif u.startswith("http://"):
+            u = "https://" + u[7:]
+        if u.startswith("https://"):
+            out.append(u)
+    return out
+
+
+def _hy_fetch(url, timeout=3, limit=262144):
+    req = urllib.request.Request(
+        url, headers={"User-Agent": _HY_UA,
+                      "Referer": "https://www.huya.com/"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.status, resp.read(limit)
+
+
+def _hy_hls_candidates(stream):
+    return _hy_lines(stream, "hls")
+
+
+def _hy_flv_candidates(stream):
+    """AL 节点 https FLV 原画优先，其次接口原节点。"""
+    out = []
+    for u in _hy_lines(stream, "flv"):
+        parts = urllib.parse.urlparse(u)
+        if not parts.path.endswith(".flv"):
+            continue
+        al = "https://al.flv.huya.com" + parts.path
+        if parts.query:
+            al += "?" + parts.query
+        if al not in out:
+            out.append(al)
+        if u not in out:
+            out.append(u)
+    return out
+
+
+def _hy_resolve(rid, host):
+    """点台现签：先验 HLS（分片续播不断流），再验 FLV，死了快速兜底。
+
+    实测 FLV 长连接会被 CDN 中途断开（电视断流自动换台），HLS 分片
+    可持续；HLS 走本地 /hhls 代理播放列表，每次轮询现签续签。
+    """
+    rid = (rid or "").strip()
+    if not rid.isdigit():
+        return ""
+    stream = _hy_api_stream(rid)
+    if not stream:
+        return ""
+    for u in _hy_hls_candidates(stream)[:2]:
+        try:
+            status, body = _hy_fetch(u, timeout=3)
+            text = body.decode("utf-8", "ignore")
+            if status == 200 and "#EXTM3U" in text and ".ts" in text:
+                return "http://%s/hhls/%s.m3u8" % (host, rid)
+        except Exception:
+            continue
+    for u in _hy_flv_candidates(stream)[:3]:
+        try:
+            status, body = _hy_fetch(u, timeout=3, limit=4096)
+            if status == 200 and body[:3] == b"FLV":
+                return u
+        except Exception:
+            continue
+    return ""
+
+
+def _hy_hls_playlist(rid):
+    """本地代理 HLS 播放列表：每次轮询现取签名列表，分片改绝对地址。
+
+    签名过期（403）时强制刷新接口再取一次，避免播一半断流。
+    """
+    rid = (rid or "").strip()
+    if not rid.isdigit():
+        return ""
+    for force in (False, True):
+        stream = _hy_api_stream(rid, force=force)
+        for u in _hy_hls_candidates(stream)[:2]:
+            try:
+                status, body = _hy_fetch(u, timeout=4)
+                text = body.decode("utf-8", "ignore")
+                if status != 200 or "#EXTM3U" not in text:
+                    continue
+                out = []
+                for line in text.splitlines():
+                    s = line.strip()
+                    if s and not s.startswith("#"):
+                        out.append(urllib.parse.urljoin(u, s))
+                    elif 'URI="' in s:
+                        pre, _, rest = s.partition('URI="')
+                        uri, _, post = rest.partition('"')
+                        out.append(pre + 'URI="'
+                                   + urllib.parse.urljoin(u, uri) + '"' + post)
+                    else:
+                        out.append(line)
+                return "\n".join(out) + "\n"
+            except Exception:
+                continue
     return ""
 
 

@@ -2523,8 +2523,12 @@ class _HyFlvSplicer(object):
         self.sent_any = False
 
     def new_segment(self):
-        if self.seg_last_in:
-            self.last_in = dict(self.seg_last_in)
+        # last_in 只进不退：某段整段落在上一段重叠区内时，它的
+        # 末尾时间戳比已发末尾小，覆盖会让下一段重发已播内容
+        # （电视实测偶尔重复一句语音）。
+        for t, ts in self.seg_last_in.items():
+            if ts > self.last_in.get(t, -1):
+                self.last_in[t] = ts
         self.seg_last_in = {}
         self.buf = bytearray()
         self.header_done = False

@@ -25,7 +25,7 @@
 封面图须带豆瓣来源页才给图，vod_pic 尾部已按壳的格式附上。
 另：init 时顺带在后台启动本地直播服务（127.0.0.1:18977），
 /migu.m3u 为咪咕名单，/merged.m3u 为合并名单（咪咕源一、
-爬虫线源二起、咕噜现签垫后备胎；明星轮播为虎牙 AL 节点现签源一、
+咕噜现签源二、爬虫线源三起；明星轮播为虎牙 AL 节点现签源一、
 中转线源二），供电视的直播列表取台，
 豆瓣界面本身无任何变化。
 所有请求单次超时 8 秒，失败重试一次或返回旧缓存，绝不挂死；
@@ -298,6 +298,9 @@ class _MgHandler(_MgBaseHandler):
                 pid = self.path.split("/play/")[1].split("?")[0].strip()
                 url = _mg_resolve(pid)
                 if url:
+                    # 咪咕已出画：后台利用播放空闲期准备咕噜备胎，
+                    # 延迟 8 秒执行，不抢点台瞬间。
+                    _merged_schedule_gulu_prep(pid)
                     self.send_response(302)
                     self.send_header("Location", url)
                     self.send_header("Cache-Control",
@@ -414,8 +417,11 @@ def _mg_start_server():
 
 
 # ================= 合并直播名单（咪咕 + 咕噜现签 + 爬虫备胎） =================
-# /merged.m3u 出合并名单：咪咕源一、爬虫线源二起、咕噜现签垫后备胎；
-# 咪咕没有的台爬虫线顶源一，咕噜独有台保持咕噜线不丢台。
+# /merged.m3u 出合并名单：咪咕源一、咕噜现签源二、爬虫线源三起；
+# 咪咕没有的台咕噜源一、爬虫源二，咕噜独有台保持咕噜线不丢台。
+# 加载顺序：咪咕先就绪，咕噜目录延迟 90 秒后台刷新；咪咕播放
+# 空闲期后台预热咕噜会话并预签当前台备胎（缓存 45 秒），
+# 点到咕噜线才现签那一个台，绝不批量预签。
 # 点台时咪咕线现算、咕噜线现走协议取址（地址时效约 60 秒），302 跳官方；
 # 爬虫线直达原地址。爬虫名单每小时刷新，拉不到用上次缓存。
 # 明星轮播：爬虫中转线地址里带虎牙房间号，点台现调虎牙接口取流名，
@@ -1879,10 +1885,45 @@ def _merged_refresh_async():
 
 
 _merged_prewarmed = [False]
-# 咕噜后台任务延迟秒数：先加载咪咕，咕噜目录/会话在后面慢慢来。
+# 咕噜目录刷新延迟秒数：先加载咪咕，目录在后面慢慢来（快照已有）。
+# 会话预热不等目录：无咪咕的台咕噜是源一，点台现签要迅速跟上，
+# 会话提前备好并保持热状态，点台只剩 play 解析一步。
 # 现签只在点到咕噜线（/gplay/）时触发那一个台，绝不批量预签。
 _MERGED_BG_DELAY = 90
 _merged_started_at = [0]
+_merged_proto_warm_at = [0]
+_merged_warm_scheduled = [0]
+
+
+def _merged_warm_session():
+    try:
+        if _gl_proto_lock.acquire(timeout=10):
+            try:
+                proto = _merged_gulu_proto()
+                if proto.session_id:
+                    _merged_proto_warm_at[0] = time.time()
+            finally:
+                _gl_proto_lock.release()
+    except Exception:
+        pass
+
+
+def _merged_schedule_session_warm(delay=3):
+    # 名单已出、用户浏览选台的空闲期备会话，不抢点台瞬间；
+    # 10 分钟内只调度一次，会话热着就不重复握手。
+    now = time.time()
+    if now - _merged_warm_scheduled[0] < 600:
+        return
+    if _merged_proto_warm_at[0] and now - _merged_proto_warm_at[0] < 600:
+        return
+    _merged_warm_scheduled[0] = now
+
+    def _run():
+        time.sleep(delay)
+        _merged_warm_session()
+    t = _mg_threading.Thread(target=_run)
+    t.daemon = True
+    t.start()
 
 
 def _merged_prewarm():
@@ -1895,20 +1936,13 @@ def _merged_prewarm():
         # 本地缓存只是读文件，不占网络，立即加载让名单更新鲜；
         # 内置快照已保证冷启动首出完整名单。
         _merged_cache_load()
-        # 延迟启动咕噜：目录刷新和会话预热都等咪咕先稳。
-        # 快照失效（目录残缺）时只等 15 秒，尽快补齐不丢台。
+        # 会话先备（咪咕就绪 20 秒后，后台握手一次），
+        # 目录刷新仍延迟到 90 秒，不和咪咕抢启动。
+        # 快照失效（目录残缺）时目录只等 15 秒，尽快补齐不丢台。
+        time.sleep(20)
+        _merged_warm_session()
         if len(_merged_state["gulu"]) >= 300:
-            time.sleep(_MERGED_BG_DELAY)
-        else:
-            time.sleep(15)
-        try:
-            if _gl_proto_lock.acquire(timeout=20):
-                try:
-                    _merged_gulu_proto()
-                finally:
-                    _gl_proto_lock.release()
-        except Exception:
-            pass
+            time.sleep(_MERGED_BG_DELAY - 20)
         _merged_refresh()
         while True:
             # 缺失时 15 秒一查快速补齐；齐了每分钟检查 TTL。
@@ -1916,6 +1950,20 @@ def _merged_prewarm():
                        or not _merged_state["crawler"])
             time.sleep(15 if missing else 60)
             _merged_refresh()
+            # 会话保持热状态：超过 10 分钟没用就在后台重新握手，
+            # 不让点台瞬间才发现会话已凉、现握手拖时间。
+            if time.time() - _merged_proto_warm_at[0] > 600:
+                proto = _merged_state.get("proto")
+                if proto is not None and proto.session_id:
+                    try:
+                        if _gl_proto_lock.acquire(timeout=5):
+                            try:
+                                proto.reset_session()
+                            finally:
+                                _gl_proto_lock.release()
+                    except Exception:
+                        pass
+                _merged_warm_session()
     t = _mg_threading.Thread(target=_loop)
     t.daemon = True
     t.start()
@@ -1942,6 +1990,9 @@ def _merged_extra_group(name):
 def _merged_m3u_text(host):
     # 名单绝不等：已有数据立即出（冷启动咪咕+内置快照秒出完整名单），
     # 咕噜目录延迟 90 秒后才后台刷新，不和咪咕抢启动。
+    # 名单出完后利用选台空闲期后台备咕噜会话（3 秒后），
+    # 无咪咕台点咕噜源一时只剩 play 解析，迅速跟上。
+    _merged_schedule_session_warm(delay=3)
     now = time.time()
     if (now - _merged_state["crawler_at"] > _GL_CRAWLER_TTL
             or now - _merged_state["gulu_at"] > _GL_GULU_TTL
@@ -1997,19 +2048,22 @@ def _merged_m3u_text(host):
         for key, ch in all_channels:
             if ch["group"] != group:
                 continue
+            # 最终源序：咪咕源一、咕噜现签源二、爬虫线源三起；
+            # 无咪咕的台咕噜源一、爬虫源二。咕噜靠延迟加载+
+            # 播放空闲期预签准备，不抢咪咕启动。
             urls = []
             if key in migu:
                 urls.append("http://%s/play/%s" % (host, migu[key]["pid"]))
+            if key in gulu:
+                ep = gulu_channels[gulu[key]]["ep_id"]
+                urls.append("http://%s/gplay/%s" % (
+                    host, urllib.parse.quote(str(ep), safe="")))
             for u in ch["urls"]:
                 m = _HY_RELAY_RE.search(u)
                 if m:
                     urls.append("http://%s/hplay/%s" % (host, m.group(1)))
                     break
             urls.extend(ch["urls"])
-            if key in gulu:
-                ep = gulu_channels[gulu[key]]["ep_id"]
-                urls.append("http://%s/gplay/%s" % (
-                    host, urllib.parse.quote(str(ep), safe="")))
             if not urls:
                 continue
             for url in urls:
@@ -2093,10 +2147,22 @@ def _merged_stream_alive(url, timeout=2.5):
         return None
 
 
+# 当前台备胎预签缓存：咪咕播放空闲期后台签好，用户切到咕噜线
+# 直接用；token 时效约 60 秒，缓存只留 45 秒，过期作废重签，
+# 绝不给死地址。
+_merged_presign_cache = {}
+_MERGED_PRESIGN_TTL = 45
+
+
 def _merged_gulu_resolve_verified(key):
     ch = _merged_gulu_channel(key)
     if not ch:
         return ""
+    hit = _merged_presign_cache.get(str(ch.get("ep_id")))
+    if hit:
+        if time.time() - hit[0] < _MERGED_PRESIGN_TTL:
+            return hit[1]
+        _merged_presign_cache.pop(str(ch.get("ep_id")), None)
     if not _gl_play_sem.acquire(timeout=3):
         return _merged_crawler_fallback(ch.get("name", ""))
     try:
@@ -2106,7 +2172,11 @@ def _merged_gulu_resolve_verified(key):
 
 
 def _merged_gulu_resolve_verified_inner(key, ch):
-    deadline = time.time() + 7
+    # 无咪咕的台咕噜是源一：走最快路径，总时限 5 秒、验流 0.8 秒，
+    # 失败立刻兜底爬虫源二；有咪咕的台咕噜是源二，时限放宽些。
+    is_source1 = _merged_norm(ch.get("name")) not in _merged_migu_map()
+    deadline = time.time() + (5 if is_source1 else 7)
+    verify_timeout = 0.8 if is_source1 else 1.2
     for _attempt in range(2):
         url = _merged_gulu_resolve(key)
         if not url:
@@ -2115,7 +2185,8 @@ def _merged_gulu_resolve_verified_inner(key, ch):
         if remain <= 0.5:
             # 已耗太久：直接给现签地址出画，不再验流拖时间。
             return url
-        alive = _merged_stream_alive(url, timeout=min(1.2, remain))
+        alive = _merged_stream_alive(
+            url, timeout=min(verify_timeout, remain))
         if alive is not False:
             # 活或验流超时都直接出画；只有明确死才重试/兜底。
             return url
@@ -2123,6 +2194,58 @@ def _merged_gulu_resolve_verified_inner(key, ch):
             break
     # 现签失败或流在家里拉不到：自动跳同台爬虫线，用户无感。
     return _merged_crawler_fallback(ch.get("name", ""))
+
+
+_merged_prep_gen = [0]
+
+
+def _merged_schedule_gulu_prep(pid):
+    # 咪咕点台成功后调用：不抢点台瞬间，等播放稳了（8 秒）
+    # 再在后台预热咕噜会话、预签当前台的咕噜备胎线。
+    # 快速换台时只保留最后停留那台的预签，旧任务自动作废。
+    _merged_prep_gen[0] += 1
+    gen = _merged_prep_gen[0]
+    t = _mg_threading.Thread(target=_merged_gulu_prep_worker,
+                              args=(gen, pid))
+    t.daemon = True
+    t.start()
+
+
+def _merged_gulu_prep_worker(gen, pid):
+    time.sleep(8)
+    if gen != _merged_prep_gen[0]:
+        return
+    _merged_warm_session()
+    if gen != _merged_prep_gen[0]:
+        return
+    name = ""
+    for items in _MG_CHANNELS.values():
+        for it in items:
+            if it.get("pid") == pid:
+                name = it.get("name", "")
+                break
+        if name:
+            break
+    if not name:
+        return
+    key = _merged_norm(name)
+    ep = ""
+    for ch in list(_merged_state["gulu"]):
+        if _merged_norm(ch.get("name")) == key:
+            ep = str(ch.get("ep_id"))
+            break
+    if not ep:
+        return
+    hit = _merged_presign_cache.get(ep)
+    if hit and time.time() - hit[0] < _MERGED_PRESIGN_TTL:
+        return
+    try:
+        url = _merged_gulu_resolve_verified(ep)
+    except Exception:
+        url = ""
+    # 只缓存真正的咕噜现签地址（zb 路径），兜底爬虫线不冒充预签。
+    if url and "/zb/" in url and gen == _merged_prep_gen[0]:
+        _merged_presign_cache[ep] = (time.time(), url)
 
 
 # 虎牙轮播现签：中转线地址形如 https://live.metshop.top/huya/<房间号>

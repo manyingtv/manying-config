@@ -1221,8 +1221,12 @@ def _merged_cache_load():
                 with _merged_lock:
                     if gulu and not _merged_state["gulu"]:
                         _merged_state["gulu"] = gulu
+                        # 缓存目录先当新鲜用，避免每次出名单都触发
+                        # 刷新线程抢协议锁，后台预热会正常更新。
+                        _merged_state["gulu_at"] = time.time()
                     if crawler and not _merged_state["crawler"]:
                         _merged_state["crawler"] = crawler
+                        _merged_state["crawler_at"] = time.time()
                 return True
         except Exception:
             continue
@@ -1317,7 +1321,9 @@ def _merged_fetch_crawler():
 def _merged_gulu_proto():
     proto = _merged_state.get("proto")
     if proto is None:
-        proto = _GlProtocol(timeout=5)
+        # 家里到咕噜后端的路由可能慢，5 秒太短会永远握手失败；
+        # 8 秒与其它请求一致，点台现签失败仍有重试+备胎。
+        proto = _GlProtocol(timeout=8)
         _merged_state["proto"] = proto
     if not proto.session_id:
         proto.handshake()
@@ -1330,7 +1336,15 @@ def _merged_fetch_gulu():
         proto = _merged_gulu_proto()
         items, page = [], 1
         while True:
-            r = proto.search("", page, 50, "60")
+            r = None
+            for _try in range(2):
+                try:
+                    r = proto.search("", page, 50, "60")
+                    break
+                except Exception:
+                    r = None
+            if r is None:
+                break
             vids = r.get("videos", [])
             if not vids:
                 break
@@ -1341,7 +1355,15 @@ def _merged_fetch_gulu():
         channels = []
         seen = set()
         for v in items:
-            d = proto.detail(v["vod_id"])
+            # 单个详情失败只跳过这一组，不许整批目录作废重来：
+            # 旧逻辑全有全无，家里某个详情总超时就永远拉不齐。
+            d = None
+            for _try in range(2):
+                try:
+                    d = proto.detail(v["vod_id"])
+                    break
+                except Exception:
+                    d = None
             if not d:
                 continue
             for s in d.get("sources", []):
@@ -1353,10 +1375,17 @@ def _merged_fetch_gulu():
                     channels.append({"name": ep["name"],
                                      "parser_id": s.get("parser_id", 0),
                                      "ep_id": ep["id"]})
+            # 增量发布：拉到一组先并进名单（与旧目录取并集，
+            # 新条目覆盖旧条目），不等整批齐了才出咕噜线。
+            if channels:
+                with _merged_lock:
+                    merged = {_merged_norm(c["name"]): c
+                              for c in _merged_state["gulu"]}
+                    for c in channels:
+                        merged[_merged_norm(c["name"])] = c
+                    _merged_state["gulu"] = list(merged.values())
+                    _merged_state["gulu_at"] = time.time()
         if channels:
-            with _merged_lock:
-                _merged_state["gulu"] = channels
-                _merged_state["gulu_at"] = time.time()
             _merged_cache_save()
         return channels
 
@@ -1393,8 +1422,9 @@ def _merged_safe(job):
 
 
 def _merged_fetch_gulu_retry():
-    # 握手偶发超时：重置会话快速重试 3 次，不等下一分钟检查。
-    for attempt in range(3):
+    # 握手/详情偶发超时（沙箱实测首试握手 8 秒超时、重试才成）：
+    # 重置会话快速重试 5 次，不等下一轮检查。
+    for attempt in range(5):
         try:
             if _merged_fetch_gulu():
                 return
@@ -1407,8 +1437,8 @@ def _merged_fetch_gulu_retry():
                     proto.reset_session()
         except Exception:
             pass
-        if attempt < 2:
-            time.sleep(2)
+        if attempt < 4:
+            time.sleep(1)
 
 
 def _merged_refresh_async():
@@ -1499,7 +1529,10 @@ def _merged_m3u_text(host):
         if ch["group"] not in groups:
             groups.append(ch["group"])
     all_channels = list(channels.items()) + list(extras.items())
-    lines = ["#EXTM3U"]
+    # 诊断注释：壳会忽略，排查时看咕噜/爬虫是否到货。
+    lines = ["#EXTM3U",
+             "#merged gulu=%d crawler=%d" % (len(gulu_channels),
+                                             len(crawler))]
     for group in groups:
         for key, ch in all_channels:
             if ch["group"] != group:

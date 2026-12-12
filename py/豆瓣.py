@@ -2389,20 +2389,27 @@ def _hy_pick_hls(rid, stream):
 
 
 def _hy_resolve(rid, host):
-    """点台现签：只放行分片真活的 HLS，走本地 /hhls 代理续签。
+    """点台现签：回退第一版 AL FLV 直跳，用户电视实测能放好长。
 
-    FLV 长连接会被 CDN 中途断开，不再当兜底抢在中转前面；
-    HLS 全死回空，handler 自动跳 metshop 中转。
+    HLS 代理版家里反而断流（分片窗口几秒、轮询跟不上自动换台），
+    以电视实测为准：接口取 FLV 线、钉 AL 节点 https 原画、302 直跳，
+    不验流不代理。取址失败回空，handler 自动跳 metshop 中转。
     """
     rid = (rid or "").strip()
     if not rid.isdigit():
         return ""
     stream = _hy_api_stream(rid)
-    if not stream:
-        return ""
-    u, _text = _hy_pick_hls(rid, stream)
-    if u:
-        return "http://%s/hhls/%s.m3u8" % (host, rid)
+    lines = (stream.get("flv", {}) or {}).get("multiLine", []) or []
+    for line in lines:
+        u = (line.get("url", "") or "").strip()
+        if not u:
+            continue
+        parts = urllib.parse.urlparse(u)
+        if parts.path.endswith(".flv"):
+            url = "https://al.flv.huya.com" + parts.path
+            if parts.query:
+                url += "?" + parts.query
+            return url
     return ""
 
 

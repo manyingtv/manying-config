@@ -314,8 +314,9 @@ class _MgHandler(_MgBaseHandler):
                 self.end_headers()
                 self.wfile.write(body)
             elif self.path.startswith("/gplay/"):
-                idx = int(self.path.split("/gplay/")[1].split("?")[0].strip())
-                url = _merged_gulu_resolve(idx)
+                key = urllib.parse.unquote(
+                    self.path.split("/gplay/")[1].split("?")[0].strip())
+                url = _merged_gulu_resolve_verified(key)
                 if url:
                     self.send_response(302)
                     self.send_header("Location", url)
@@ -1942,7 +1943,9 @@ def _merged_m3u_text(host):
             if key in migu:
                 urls.append("http://%s/play/%s" % (host, migu[key]["pid"]))
             if key in gulu:
-                urls.append("http://%s/gplay/%d" % (host, gulu[key]))
+                ep = gulu_channels[gulu[key]]["ep_id"]
+                urls.append("http://%s/gplay/%s" % (
+                    host, urllib.parse.quote(str(ep), safe="")))
             for u in ch["urls"]:
                 m = _HY_RELAY_RE.search(u)
                 if m:
@@ -1958,11 +1961,24 @@ def _merged_m3u_text(host):
     return "\n".join(lines) + "\n"
 
 
-def _merged_gulu_resolve(idx):
+def _merged_gulu_channel(key):
     channels = _merged_state["gulu"]
-    if idx < 0 or idx >= len(channels):
+    for ch in channels:
+        if str(ch.get("ep_id")) == str(key):
+            return ch
+    try:
+        idx = int(key)
+    except Exception:
+        return None
+    if 0 <= idx < len(channels):
+        return channels[idx]
+    return None
+
+
+def _merged_gulu_resolve(key):
+    ch = _merged_gulu_channel(key)
+    if not ch:
         return ""
-    ch = channels[idx]
     if ch["ep_id"].startswith("http"):
         return ch["ep_id"]
     last_err = None
@@ -1984,6 +2000,46 @@ def _merged_gulu_resolve(idx):
             except Exception:
                 pass
     return ""
+
+
+def _merged_crawler_fallback(name):
+    key = _merged_norm(name)
+    for _group, cname, _logo, url in _merged_state["crawler"]:
+        if _merged_norm(cname) == key and url.startswith("http"):
+            return url
+    return ""
+
+
+def _merged_stream_alive(url):
+    """跳转前在电视本机验流：跟跳到官方播放列表拉得到才算活。
+
+    咕噜现签地址时效约 60 秒且非单次使用，验一次不影响播放器再拉；
+    家里路由到某 CDN 不通时在这里就能发现，自动换爬虫线，不转圈。
+    """
+    try:
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "Mozilla/5.0",
+                          "Accept-Encoding": "identity"})
+        resp = urllib.request.urlopen(req, timeout=4)
+        body = resp.read(2048)
+        ctype = resp.headers.get("Content-Type", "")
+        return resp.status == 200 and (
+            b"#EXTM3U" in body or "video" in ctype
+            or body[:3] == b"FLV" or body[:1] == b"\x47")
+    except Exception:
+        return False
+
+
+def _merged_gulu_resolve_verified(key):
+    ch = _merged_gulu_channel(key)
+    if not ch:
+        return ""
+    for _attempt in range(2):
+        url = _merged_gulu_resolve(key)
+        if url and _merged_stream_alive(url):
+            return url
+    # 现签失败或流在家里拉不到：自动跳同台爬虫线，用户无感。
+    return _merged_crawler_fallback(ch.get("name", ""))
 
 
 # 虎牙轮播现签：中转线地址形如 https://live.metshop.top/huya/<房间号>

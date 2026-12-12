@@ -99,7 +99,7 @@ class Spider(Spider):
             if r == rid:
                 name = n
                 break
-        flags = ["FLV线1", "FLV线2", "FLV线3", "FLV线1无头", "FLV线2无头"]
+        flags = ["HLS老接口", "HLS老接口无头", "FLV线1", "FLV线2", "FLV线1无头"]
         vod = {
             "vod_id": "yy:" + rid,
             "vod_name": name or rid,
@@ -111,6 +111,24 @@ class Spider(Spider):
         }
         return {"list": [vod]}
 
+    def _fetch_hls_old(self, rid):
+        # 老接口：interface.yy.com 两步拿 HLS
+        req = urllib.request.Request(
+            "https://interface.yy.com/hls/new/get/" + rid + "/" + rid +
+            "/1200?source=wapyy&callback=",
+            headers={"User-Agent": UA, "Referer": "https://wap.yy.com/mobileweb/" + rid})
+        raw = urllib.request.urlopen(req, timeout=10).read().decode("utf-8", "ignore")
+        data = json.loads(raw[1:-1])
+        if not data.get("hls"):
+            return ""
+        xa = data["audio"]
+        xv = re.sub(r"_0_\d+_0", "_0_0_0", data["video"])
+        url = ("https://interface.yy.com/hls/get/stream/15013/" + xv +
+               "/15013/" + xa + "?source=h5player&type=m3u8")
+        req2 = urllib.request.Request(url, headers={"User-Agent": UA})
+        res = json.loads(urllib.request.urlopen(req2, timeout=10).read().decode("utf-8", "ignore"))
+        return res.get("hls", "")
+
     def playerContent(self, flag, id, vipFlags):
         rid = (id or "").replace("yy:", "")
         no_header = flag.endswith("无头")
@@ -119,12 +137,18 @@ class Spider(Spider):
         if m:
             idx = int(m.group(1)) - 1
         url = ""
-        try:
-            _nick, urls = self._fetch_flv(rid)
-            if urls:
-                url = urls[idx] if idx < len(urls) else urls[0]
-        except Exception:
-            url = ""
+        if flag.startswith("HLS老接口"):
+            try:
+                url = self._fetch_hls_old(rid)
+            except Exception:
+                url = ""
+        else:
+            try:
+                _nick, urls = self._fetch_flv(rid)
+                if urls:
+                    url = urls[idx] if idx < len(urls) else urls[0]
+            except Exception:
+                url = ""
         if no_header:
             return {"parse": 0, "url": url}
         return {"parse": 0, "url": url,

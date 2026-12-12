@@ -25,7 +25,8 @@
 封面图须带豆瓣来源页才给图，vod_pic 尾部已按壳的格式附上。
 另：init 时顺带在后台启动本地直播服务（127.0.0.1:18977），
 /migu.m3u 为咪咕名单，/merged.m3u 为合并名单（咪咕源一、
-咕噜现签源二、爬虫线备胎），供电视的直播列表取台，
+咕噜现签源二、爬虫线备胎；明星轮播为虎牙 AL 节点现签源一、
+中转线源二），供电视的直播列表取台，
 豆瓣界面本身无任何变化。
 所有请求单次超时 8 秒，失败重试一次或返回旧缓存，绝不挂死；
 结果带 30 分钟内存缓存。
@@ -316,6 +317,16 @@ class _MgHandler(_MgBaseHandler):
                 else:
                     self.send_response(502)
                     self.end_headers()
+            elif self.path.startswith("/hplay/"):
+                rid = self.path.split("/hplay/")[1].split("?")[0].strip()
+                url = _hy_resolve(rid)
+                if url:
+                    self.send_response(302)
+                    self.send_header("Location", url)
+                    self.end_headers()
+                else:
+                    self.send_response(502)
+                    self.end_headers()
             else:
                 self.send_response(404)
                 self.end_headers()
@@ -347,6 +358,8 @@ def _mg_start_server():
 # 咪咕没有的台咕噜顶源一，咪咕咕噜都没有的台爬虫线顶上。
 # 点台时咪咕线现算、咕噜线现走协议取址（地址时效约 60 秒），302 跳官方；
 # 爬虫线直达原地址。爬虫名单每小时刷新，拉不到用上次缓存。
+# 明星轮播：爬虫中转线地址里带虎牙房间号，点台现调虎牙接口取流名，
+# 钉 AL 节点 https FLV 原画作源一，中转线降源二备胎。
 import secrets as _gl_secrets
 import zlib as _gl_zlib
 import gzip as _gl_gzip
@@ -1359,6 +1372,11 @@ def _merged_m3u_text(host):
                 urls.append("http://%s/play/%s" % (host, migu[key]["pid"]))
             if key in gulu:
                 urls.append("http://%s/gplay/%d" % (host, gulu[key]))
+            for u in ch["urls"]:
+                m = _HY_RELAY_RE.search(u)
+                if m:
+                    urls.append("http://%s/hplay/%s" % (host, m.group(1)))
+                    break
             urls.extend(ch["urls"])
             if not urls:
                 continue
@@ -1395,6 +1413,44 @@ def _merged_gulu_resolve(idx):
                         proto.reset_session()
             except Exception:
                 pass
+    return ""
+
+
+# 虎牙轮播现签：中转线地址形如 https://live.metshop.top/huya/<房间号>
+_HY_RELAY_RE = re.compile(r"live\.metshop\.top/huya/(\d+)")
+_HY_API = "https://mp.huya.com/cache.php?m=Live&do=profileRoom&roomid="
+_HY_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+          "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
+
+
+def _hy_resolve(rid):
+    rid = (rid or "").strip()
+    if not rid.isdigit():
+        return ""
+    for _attempt in range(2):
+        try:
+            req = urllib.request.Request(
+                _HY_API + rid,
+                headers={"User-Agent": _HY_UA,
+                         "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                raw = resp.read().decode("utf-8", "ignore")
+            data = json.loads(raw).get("data", {}) or {}
+            stream = data.get("stream", {}) or {}
+            lines = (stream.get("flv", {}) or {}).get("multiLine", []) or []
+            for line in lines:
+                u = line.get("url", "")
+                if not u:
+                    continue
+                parts = urllib.parse.urlparse(u)
+                if parts.path.endswith(".flv"):
+                    # 钉 AL 节点、https、FLV 原画（无档位参数），保留现签参数
+                    url = "https://al.flv.huya.com" + parts.path
+                    if parts.query:
+                        url += "?" + parts.query
+                    return url
+        except Exception:
+            pass
     return ""
 
 

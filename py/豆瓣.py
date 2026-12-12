@@ -2523,8 +2523,14 @@ class _HyFlvSplicer(object):
         self.sent_any = False
 
     def new_segment(self):
-        if self.seg_last_in:
-            self.last_in = dict(self.seg_last_in)
+        # 某段整段落在上一段重叠区内时，它的末尾比已发末尾小，
+        # 下一段会重发差值那段内容（电视实测偶尔重复约 3 秒
+        # 语音）。完全只进不退则重播垫没了、队列断供卡几秒。
+        # 中间参数：末尾倒退封顶 2000 毫秒，重复压到约 2 秒，
+        # 保留一段重播垫队列防卡。
+        for t, ts in self.seg_last_in.items():
+            floor = self.last_in.get(t, ts) - 2000
+            self.last_in[t] = max(ts, floor)
         self.seg_last_in = {}
         self.buf = bytearray()
         self.header_done = False

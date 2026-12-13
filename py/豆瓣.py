@@ -2114,7 +2114,7 @@ def _merged_extra_group(name):
     return "📺其它频道"
 
 
-_FC_ONLY = True  # 单试锋彩开关：True 时合并名单只出锋彩，验完改回 False
+_FC_ONLY = False  # 单试锋彩开关：True 时合并名单只出锋彩，验完改回 False
 
 
 def _merged_m3u_text(host):

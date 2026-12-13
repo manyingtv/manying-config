@@ -2082,12 +2082,7 @@ def _merged_extra_group(name):
     for group, keywords in _MERGED_REGION_KEYWORDS:
         if any(k in name for k in keywords):
             return group
-    if any(k in name for k in ("轮播", "剧场", "影院", "放映厅", "熊猫",
-                               "经典", "传奇", "热血", "怀旧", "宅家",
-                               "国产佳作", "岁月男神", "心动投送", "周润发",
-                               "大咖面对面", "1905", "先锋乒羽", "赛事",
-                               "体坛", "建党", "乡途", "综艺趴", "新动力")):
-        return "⭐明星轮播"
+    # 明星轮播只留爬虫原组（2026-12-13 用户令），咪咕/咕噜的轮播剧场类进其它频道
     return "📺其它频道"
 
 

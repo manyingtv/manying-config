@@ -205,16 +205,6 @@
       "ext": "NewGrV2"
     },
     {
-      "name": "🌍┃师兄┃APP",
-      "key": "AppV7Dsx",
-      "type": 3,
-      "api": "csp_AppV7Amns",
-      "searchable": 1,
-      "quickSearch": 1,
-      "changeable": 1,
-      "ext": "AppV7Dsx"
-    },
-    {
       "name": "🌍┃玄珠┃APP",
       "key": "AppV7Xyz",
       "type": 3,

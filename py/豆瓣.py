@@ -1931,14 +1931,14 @@ def _merged_fetch_fengcai():
                 u = _fc_dec_url(enc).split("$")[0].strip()
                 if not u.startswith("http"):
                     continue
-                if "miguvideo" in u or "douyin" in u:
+                if "douyin" in u:
                     continue
                 if "accountinfo=" in u or "://[" in u:
                     continue
                 if u not in urls:
                     urls.append(u)
-                if len(urls) >= 2:
-                    break
+            urls.sort(key=lambda u: 0 if "miguvideo" in u else 1)
+            urls = urls[:6]
             if urls:
                 channels.append({"name": title, "group": group,
                                  "urls": urls})

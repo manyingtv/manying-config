@@ -2114,7 +2114,23 @@ def _merged_extra_group(name):
     return "📺其它频道"
 
 
+_FC_ONLY = True  # 单试锋彩开关：True 时合并名单只出锋彩，验完改回 False
+
+
 def _merged_m3u_text(host):
+    if _FC_ONLY:
+        _merged_refresh_async()
+        deadline = time.time() + 15
+        while not _merged_state["fengcai"] and time.time() < deadline:
+            time.sleep(0.25)
+        lines = ["#EXTM3U",
+                 "#fengcai only=%d" % len(_merged_state["fengcai"])]
+        for ch in _merged_state["fengcai"]:
+            for url in ch["urls"]:
+                lines.append('#EXTINF:-1 group-title="%s",%s'
+                             % (ch.get("group") or "锋彩", ch["name"]))
+                lines.append(url)
+        return "\n".join(lines) + "\n"
     # 名单绝不等：已有数据立即出（冷启动咪咕+内置快照秒出完整名单），
     # 咕噜目录延迟 10 秒后才后台刷新，不和咪咕抢启动。
     # 名单出完后利用选台空闲期后台备咕噜会话（3 秒后），

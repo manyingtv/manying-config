@@ -2366,6 +2366,10 @@ def _merged_gulu_resolve_verified_inner(key, ch):
         url = _merged_gulu_resolve(key)
         if not url:
             break
+        if "nos.netease.com/cloudmusic" in url:
+            # 咕噜借的账号超限时签出的是同一个超限画面文件（2026-12-13 实锤），
+            # 直接判失败走爬虫兜底，不让用户对着 STOP 画面手动切源。
+            break
         remain = deadline - time.time()
         if remain <= 0.5:
             # 已耗太久：直接给现签地址出画，不再验流拖时间。

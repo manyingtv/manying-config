@@ -1707,8 +1707,9 @@ def _merged_norm(name):
     s = (name or "").strip().upper()
     for ch in (" ", "　", "-", "_", "·", "(", ")", "（", "）"):
         s = s.replace(ch, "")
-    m = re.match(r"^CCTV(\d+\+?)", s)
-    if m:
+    m = re.match(r"^CCTV(\d+\+?)(.*)$", s)
+    if m and m.group(2) not in ("欧洲", "美洲", "K", "4K"):
+        # CCTV-4欧洲/美洲/4K 是独立台，不能并进 CCTV-4（2026-12-13 用户抓出 8 条线）
         return "CCTV" + m.group(1)
     for suf in ("高清", "HD", "频道", "电视台"):
         if s.endswith(suf) and len(s) > len(suf) + 1:

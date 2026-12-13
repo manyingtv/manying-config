@@ -1683,7 +1683,11 @@ def _merged_cache_load():
                         _merged_state["gulu_at"] = time.time()
                     if len(crawler) >= 700:
                         _merged_state["crawler"] = crawler
-                        _merged_state["crawler_at"] = time.time()
+                        # 缓存只作秒出垫底，时间戳设为已过期，
+                        # 后台立刻拉新名单覆盖；否则每次重启都重置
+                        # 1 小时 TTL，清理后的新名单永远进不来。
+                        _merged_state["crawler_at"] = (
+                            time.time() - _GL_CRAWLER_TTL - 1)
                     # 锋彩已停用：缓存里的锋彩名单不再加载
                 return True
         except Exception:

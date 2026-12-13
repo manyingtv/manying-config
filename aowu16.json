@@ -186,15 +186,6 @@
       "changeable": 1
     },
     {
-      "name": "🌍┃金牌┃秒播",
-      "key": "JinPai",
-      "type": 3,
-      "api": "csp_JinPaiAmns",
-      "searchable": 1,
-      "quickSearch": 1,
-      "changeable": 1
-    },
-    {
       "name": "🌍┃冬天┃秒播",
       "key": "NewGrV2",
       "type": 3,

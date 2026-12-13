@@ -1814,7 +1814,9 @@ def _merged_fetch_crawler():
                 name, logo = "", ""
         if len(entries) > len(best):
             best = entries
-    if best and len(best) >= len(_merged_state["crawler"]):
+    # 清理坏线后新名单条数会变少，不能用条数只增不减当更新条件，
+    # 否则电视永远抱着旧名单。条数过半千即视为完整名单，接受更新。
+    if best and len(best) >= 500:
         with _merged_lock:
             _merged_state["crawler"] = best
             _merged_state["crawler_at"] = time.time()

@@ -1741,8 +1741,8 @@ def _merged_fetch_crawler():
         for _try in range(2):
             try:
                 req = urllib.request.Request(
-                    url, headers={"User-Agent": "Mozilla/5.0",
-                                  "Accept-Encoding": "identity"})
+                    url, headers={"User-Agent": "okhttp/4.9.0",
+                                  "Accept-Encoding": "gzip"})
                 chunks = []
                 resp = urllib.request.urlopen(req, timeout=8)
                 while True:
@@ -1910,10 +1910,10 @@ def _fc_dec_url(enc):
 def _merged_fetch_fengcai():
     try:
         req = urllib.request.Request(
-            _FC_URL, headers={"User-Agent": "Mozilla/5.0",
+            _FC_URL, headers={"User-Agent": "okhttp/4.9.0",
                               "Referer": "http://pro.fengcaizb.com",
-                              "Accept-Encoding": "identity"})
-        resp = urllib.request.urlopen(req, timeout=10)
+                              "Accept-Encoding": "gzip"})
+        resp = urllib.request.urlopen(req, timeout=20)
         raw = resp.read(4194304)
         data = json.loads(_gl_gzip.decompress(raw).decode("utf-8"))
         types = {t.get("keyword"): t.get("title", "")
@@ -2114,7 +2114,7 @@ def _merged_extra_group(name):
     return "📺其它频道"
 
 
-_FC_ONLY = False  # 单试锋彩开关：True 时合并名单只出锋彩，验完改回 False
+_FC_ONLY = True  # 单试锋彩开关：True 时合并名单只出锋彩，验完改回 False
 
 
 def _merged_m3u_text(host):
@@ -2296,8 +2296,8 @@ def _merged_stream_alive(url, timeout=2.5):
     # 不许因验流慢就拖着用户转圈或误切备胎）。
     try:
         req = urllib.request.Request(
-            url, headers={"User-Agent": "Mozilla/5.0",
-                          "Accept-Encoding": "identity"})
+            url, headers={"User-Agent": "okhttp/4.9.0",
+                          "Accept-Encoding": "gzip"})
         resp = urllib.request.urlopen(req, timeout=timeout)
         body = resp.read(2048)
         ctype = resp.headers.get("Content-Type", "")

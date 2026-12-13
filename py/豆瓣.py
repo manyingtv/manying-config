@@ -2094,6 +2094,45 @@ def _merged_extra_group(name):
 _FC_ONLY = False  # 单试锋彩开关：True 时合并名单只出锋彩，验完改回 False
 
 
+# 台名首字拼音首字母（2026-12-13 用户令：区块内按拼音首字母排，找台方便）
+_PINYIN_INITIAL = {
+    "A": "安阿",
+    "B": "亳保兵北巴滨璧白",
+    "C": "传察崇成昌苍",
+    "D": "东大德敦洞狄电第谍迪",
+    "E": "峨",
+    "F": "凤发放法福翡风",
+    "G": "功古国广怪港甘贡贵高",
+    "H": "华和哈怀杭桦欢沪河海淮湖环珲红菏衡贺辉邯鹤黄黑",
+    "J": "九井劲句吉嘉建晋江津济焦简经缙荆金集靖",
+    "K": "卡奎开快抗昆",
+    "L": "临丽乐兰凉刘吕拉李来林柳梨泸洛溧滦漯绿老聊辽连陆龙",
+    "M": "名明末梅民沐玛眉绵麻",
+    "N": "内农南女宁",
+    "P": "平彭普浦濮磐莆郫",
+    "Q": "七丘庆强晴枪泉清渠秦衢邛青黔齐",
+    "R": "人任日热荣",
+    "S": "三上世书厦双商四宿山岁嵊朔松歙深生睢石绥舒苏赛遂陕",
+    "T": "体台天太泰通铜",
+    "W": "万威巍往文无旺武汪涡温潍王",
+    "X": "信先兴徐心忻新熊玄荥萧西许象邢",
+    "Y": "云优余元原央宜延易永游烟盐移营运银阳雅",
+    "Z": "中之周宅张战最枣浙淄漳甄罪舟诸郑重镇长驻",
+}
+
+
+def _merged_sort_key(name):
+    if not name:
+        return ("Z", name)
+    first = name[0]
+    if first.isascii():
+        return (first.upper(), name)
+    for letter, chars in _PINYIN_INITIAL.items():
+        if first in chars:
+            return (letter, name)
+    return ("Z", name)
+
+
 def _merged_m3u_text(host):
     if _FC_ONLY:
         if not _merged_state["fengcai"]:
@@ -2184,9 +2223,10 @@ def _merged_m3u_text(host):
              % (len(gulu_channels), len(crawler),
                 len(fengcai_channels))]
     for group in groups:
-        for key, ch in all_channels:
-            if ch["group"] != group:
-                continue
+        group_channels = [(k, c) for k, c in all_channels
+                          if c["group"] == group]
+        group_channels.sort(key=lambda item: _merged_sort_key(item[1]["name"]))
+        for key, ch in group_channels:
             # 最终源序：咪咕源一、咕噜现签源二、爬虫线源三起；
             # 无咪咕的台咕噜源一、爬虫源二。咕噜靠延迟加载+
             # 播放空闲期预签准备，不抢咪咕启动。

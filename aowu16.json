@@ -56,6 +56,15 @@
       "changeable": 0
     },
     {
+      "key": "ShixiongPy",
+      "name": "师兄app",
+      "type": 3,
+      "api": "./py/师兄.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 0
+    },
+    {
       "key": "Zhuijutu",
       "name": "追剧兔",
       "type": 3,

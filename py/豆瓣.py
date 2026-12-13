@@ -2117,15 +2117,23 @@ _PINYIN_INITIAL = {
 
 
 def _merged_sort_key(name):
+    # CCTV 按数字排最前（2026-12-13 用户：第一个台不能是兵器科技），其余按拼音首字母
     if not name:
-        return ("Z", name)
+        return (9, "Z", 0, name)
+    m = re.match(r"CCTV-(\d+)", name)
+    if m:
+        return (0, "", int(m.group(1)), name)
+    if name.startswith("CCTV"):
+        return (1, "", 0, name)
+    if name.startswith("CGTN"):
+        return (2, "", 0, name)
     first = name[0]
     if first.isascii():
-        return (first.upper(), name)
+        return (3, first.upper(), 0, name)
     for letter, chars in _PINYIN_INITIAL.items():
         if first in chars:
-            return (letter, name)
-    return ("Z", name)
+            return (3, letter, 0, name)
+    return (3, "Z", 0, name)
 
 
 def _merged_m3u_text(host):

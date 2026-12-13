@@ -2119,10 +2119,10 @@ _FC_ONLY = True  # 单试锋彩开关：True 时合并名单只出锋彩，验�
 
 def _merged_m3u_text(host):
     if _FC_ONLY:
-        _merged_refresh_async()
-        deadline = time.time() + 15
-        while not _merged_state["fengcai"] and time.time() < deadline:
-            time.sleep(0.25)
+        if not _merged_state["fengcai"]:
+            _merged_fetch_fengcai()
+        if not _merged_state["fengcai"]:
+            _merged_fetch_fengcai()
         lines = ["#EXTM3U",
                  "#fengcai only=%d" % len(_merged_state["fengcai"])]
         for ch in _merged_state["fengcai"]:
@@ -2220,7 +2220,7 @@ def _merged_m3u_text(host):
                 ep = gulu_channels[gulu[key]]["ep_id"]
                 urls.append("http://%s/gplay/%s" % (
                     host, urllib.parse.quote(str(ep), safe="")))
-            for u in fengcai.get(key, [])[:2]:
+            for u in fengcai.get(key, [])[:4]:
                 if u not in urls and u not in ch["urls"]:
                     urls.append(u)
             for u in ch["urls"]:

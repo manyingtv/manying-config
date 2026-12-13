@@ -436,8 +436,10 @@ def _mg_start_server():
 
 
 # ================= 合并直播名单（咪咕 + 咕噜现签 + 爬虫备胎） =================
-# /merged.m3u 出合并名单：咪咕源一、咕噜现签源二、爬虫线源三起；
-# 咪咕没有的台咕噜源一、爬虫源二，咕噜独有台保持咕噜线不丢台。
+# /merged.m3u 出合并名单：咪咕源一、咕噜现签源二、锋彩直链源三、
+# 爬虫线源四起；咪咕没有的台咕噜源一、锋彩源二、爬虫源三。
+# 锋彩为备胎服务器：后台拉名单解密，只取直链给已有台补源，
+# 浙江独有台补进浙江地方组；拉不到不影响现有名单。
 # 加载顺序：咪咕先就绪，咕噜目录延迟 10 秒后台刷新；咪咕播放
 # 空闲期后台预热咕噜会话并预签当前台备胎（缓存 45 秒），
 # 点到咕噜线才现签那一个台，绝不批量预签。
@@ -1230,12 +1232,14 @@ _GL_CRAWLER_URLS = ("https://manyingtv.github.io/zijia-iptv/result.m3u",
                     "https://raw.githubusercontent.com/manyingtv/zijia-iptv/main/result.m3u")
 _GL_CRAWLER_TTL = 3600
 _GL_GULU_TTL = 21600
+_FC_TTL = 21600
 _merged_lock = _mg_threading.Lock()
 _gl_proto_lock = _mg_threading.Lock()
 _gl_play_sem = _mg_threading.BoundedSemaphore(2)
 _merged_refresh_lock = _mg_threading.Lock()
 _merged_state = {"crawler": [], "crawler_at": 0,
-                 "gulu": [], "gulu_at": 0, "proto": None}
+                 "gulu": [], "gulu_at": 0, "proto": None,
+                 "fengcai": [], "fengcai_at": 0}
 _merged_refreshing = [False]
 
 # 内置完整快照（2026-12-12）：冷启动首拉即出完整合并名单，
@@ -1669,7 +1673,8 @@ def _merged_cache_load():
                 data = json.load(f)
             gulu = data.get("gulu") or []
             crawler = [tuple(x) for x in (data.get("crawler") or [])]
-            if gulu or crawler:
+            fengcai = data.get("fengcai") or []
+            if gulu or crawler or fengcai:
                 with _merged_lock:
                     # 只用完整度不低于内置快照的缓存覆盖，
                     # 残缺缓存不许把完整名单打回残缺。
@@ -1679,6 +1684,9 @@ def _merged_cache_load():
                     if len(crawler) >= 700:
                         _merged_state["crawler"] = crawler
                         _merged_state["crawler_at"] = time.time()
+                    if len(fengcai) >= 100:
+                        _merged_state["fengcai"] = fengcai
+                        _merged_state["fengcai_at"] = time.time()
                 return True
         except Exception:
             continue
@@ -1689,7 +1697,8 @@ def _merged_cache_save():
     try:
         with _merged_lock:
             data = {"gulu": list(_merged_state["gulu"]),
-                    "crawler": [list(x) for x in _merged_state["crawler"]]}
+                    "crawler": [list(x) for x in _merged_state["crawler"]],
+                    "fengcai": list(_merged_state["fengcai"])}
         if not data["gulu"] and not data["crawler"]:
             return
         text = json.dumps(data, ensure_ascii=False)
@@ -1846,6 +1855,104 @@ def _merged_fetch_gulu():
         return channels
 
 
+
+# 锋彩备胎源：名单游客直拉，地址 AES-128-CBC 解密，只取直链。
+_FC_URL = "http://pro.fengcaizb.com/channels/pro.gz"
+_FC_KEY = b"you!je@19rr$20y#"
+_FC_IV = bytes([65, 114, 101, 121, 111, 117, 124, 62,
+                127, 110, 54, 38, 13, 97, 110, 63])
+_FC_SKIP_TITLES = {"导视精选", "居家好物", "欢乐生活", "精选推荐",
+                   "欢乐购", "随心看", "热门推荐"}
+
+
+def _fc_expand_key128(key):
+    rcon = 1
+    words = [list(key[i:i + 4]) for i in range(0, 16, 4)]
+    while len(words) < 44:
+        temp = words[-1][:]
+        if len(words) % 4 == 0:
+            temp = temp[1:] + temp[:1]
+            temp = [_GL_SBOX[b] for b in temp]
+            temp[0] ^= rcon
+            rcon = _gl_xtime(rcon)
+        words.append([words[-4][i] ^ temp[i] for i in range(4)])
+    return [sum(words[i:i + 4], []) for i in range(0, 44, 4)]
+
+
+def _fc_aes128_cbc_decrypt(data):
+    round_keys = _fc_expand_key128(_FC_KEY)
+    previous = _FC_IV
+    out = bytearray()
+    for i in range(0, len(data) - 15, 16):
+        block = data[i:i + 16]
+        state = [b ^ k for b, k in zip(block, round_keys[10])]
+        for r in range(9, 0, -1):
+            state = _gl_shift_rows(state, False)
+            state = [_GL_INV_SBOX[b] for b in state]
+            state = [b ^ k for b, k in zip(state, round_keys[r])]
+            state = _gl_inv_mix_columns(state)
+        state = _gl_shift_rows(state, False)
+        state = [_GL_INV_SBOX[b] for b in state]
+        dec = bytes(b ^ k for b, k in zip(state, round_keys[0]))
+        out += bytes(b ^ p for b, p in zip(dec, previous))
+        previous = block
+    return _gl_pkcs7_unpad(bytes(out))
+
+
+def _fc_dec_url(enc):
+    try:
+        return _fc_aes128_cbc_decrypt(
+            base64.b64decode(enc)).decode("utf-8", "ignore")
+    except Exception:
+        return ""
+
+
+def _merged_fetch_fengcai():
+    try:
+        req = urllib.request.Request(
+            _FC_URL, headers={"User-Agent": "Mozilla/5.0",
+                              "Referer": "http://pro.fengcaizb.com",
+                              "Accept-Encoding": "identity"})
+        resp = urllib.request.urlopen(req, timeout=10)
+        raw = resp.read(4194304)
+        data = json.loads(_gl_gzip.decompress(raw).decode("utf-8"))
+        types = {t.get("keyword"): t.get("title", "")
+                 for t in data.get("types") or []}
+        channels = []
+        for c in data.get("data") or []:
+            title = (c.get("title") or "").strip()
+            group = types.get(c.get("ctype"), c.get("province", ""))
+            if not title or title in _FC_SKIP_TITLES:
+                continue
+            if str(group).startswith("放映室"):
+                continue
+            urls = []
+            for enc in c.get("urls") or []:
+                u = _fc_dec_url(enc).split("$")[0].strip()
+                if not u.startswith("http"):
+                    continue
+                if "miguvideo" in u or "douyin" in u:
+                    continue
+                if "accountinfo=" in u or "://[" in u:
+                    continue
+                if u not in urls:
+                    urls.append(u)
+                if len(urls) >= 2:
+                    break
+            if urls:
+                channels.append({"name": title, "group": group,
+                                 "urls": urls})
+        if len(channels) >= 100:
+            with _merged_lock:
+                _merged_state["fengcai"] = channels
+                _merged_state["fengcai_at"] = time.time()
+            _merged_cache_save()
+            return channels
+    except Exception:
+        pass
+    return []
+
+
 def _merged_refresh(force=False):
     with _merged_refresh_lock:
         if _merged_refreshing[0]:
@@ -1865,6 +1972,9 @@ def _merged_refresh(force=False):
         if not gulu_delayed and (
                 force or now - _merged_state["gulu_at"] > _GL_GULU_TTL):
             jobs.append(_merged_fetch_gulu_retry)
+        if not gulu_delayed and (
+                force or now - _merged_state["fengcai_at"] > _FC_TTL):
+            jobs.append(_merged_fetch_fengcai)
         threads = []
         for job in jobs:
             t = _mg_threading.Thread(target=_merged_safe, args=(job,))
@@ -2013,6 +2123,7 @@ def _merged_m3u_text(host):
     now = time.time()
     if (now - _merged_state["crawler_at"] > _GL_CRAWLER_TTL
             or now - _merged_state["gulu_at"] > _GL_GULU_TTL
+            or now - _merged_state["fengcai_at"] > _FC_TTL
             or not _merged_state["crawler"]
             or not _merged_state["gulu"]):
         _merged_refresh_async()
@@ -2027,10 +2138,19 @@ def _merged_m3u_text(host):
             time.sleep(0.25)
     crawler = list(_merged_state["crawler"])
     gulu_channels = list(_merged_state["gulu"])
+    fengcai_channels = list(_merged_state["fengcai"])
     migu = _merged_migu_map()
     gulu = {}
     for idx, ch in enumerate(gulu_channels):
         gulu.setdefault(_merged_norm(ch["name"]), idx)
+    fengcai = {}
+    for ch in fengcai_channels:
+        key = _merged_norm(ch["name"])
+        if key.endswith("超清") and len(key) > 4:
+            key = key[:-2]
+        if key:
+            fengcai.setdefault(key, []).extend(
+                u for u in ch["urls"] if u not in fengcai.get(key, []))
     groups = []
     channels = {}
     for group, name, logo, url in crawler:
@@ -2053,14 +2173,23 @@ def _merged_m3u_text(host):
             ch = gulu_channels[idx]
             extras[key] = {"group": _merged_extra_group(ch["name"]),
                            "name": ch["name"], "logo": "", "urls": []}
+    # 锋彩独有台只补浙江本地，其余省份独有台量大且未验，不进名单。
+    for ch in fengcai_channels:
+        if ch.get("group") != "浙江地区":
+            continue
+        key = _merged_norm(ch["name"])
+        if key and key not in channels and key not in extras:
+            extras[key] = {"group": "🏯浙江地方", "name": ch["name"],
+                           "logo": "", "urls": []}
     for ch in extras.values():
         if ch["group"] not in groups:
             groups.append(ch["group"])
     all_channels = list(channels.items()) + list(extras.items())
     # 诊断注释：壳会忽略，排查时看咕噜/爬虫是否到货。
     lines = ["#EXTM3U",
-             "#merged gulu=%d crawler=%d" % (len(gulu_channels),
-                                             len(crawler))]
+             "#merged gulu=%d crawler=%d fengcai=%d"
+             % (len(gulu_channels), len(crawler),
+                len(fengcai_channels))]
     for group in groups:
         for key, ch in all_channels:
             if ch["group"] != group:
@@ -2075,6 +2204,9 @@ def _merged_m3u_text(host):
                 ep = gulu_channels[gulu[key]]["ep_id"]
                 urls.append("http://%s/gplay/%s" % (
                     host, urllib.parse.quote(str(ep), safe="")))
+            for u in fengcai.get(key, [])[:2]:
+                if u not in urls and u not in ch["urls"]:
+                    urls.append(u)
             for u in ch["urls"]:
                 m = _HY_RELAY_RE.search(u)
                 if m:

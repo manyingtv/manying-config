@@ -1684,9 +1684,7 @@ def _merged_cache_load():
                     if len(crawler) >= 700:
                         _merged_state["crawler"] = crawler
                         _merged_state["crawler_at"] = time.time()
-                    if len(fengcai) >= 100:
-                        _merged_state["fengcai"] = fengcai
-                        _merged_state["fengcai_at"] = time.time()
+                    # 锋彩已停用：缓存里的锋彩名单不再加载
                 return True
         except Exception:
             continue

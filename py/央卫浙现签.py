@@ -5829,17 +5829,28 @@ class Spider(_BaseSpider):
         if isinstance(id, str) and ':' in id:
             key, local = id.split(':', 1)
             if key == 'zj':
-                url, header = _zj_resolve(local)
+                url, header = '', {}
+                for _ in range(3):
+                    try:
+                        url, header = _zj_resolve(local)
+                    except Exception:
+                        url, header = '', {}
+                    if url:
+                        break
                 h = {'User-Agent': _zj_UA, 'Accept-Encoding': 'identity'}
                 h.update(header or {})
                 return {'parse': 0, 'url': url, 'header': h}
             if key != 'ysp':
                 for k, _chans, fn in _XQ_MODULES:
                     if k == key:
-                        try:
-                            url, header = fn(local)
-                        except Exception:
-                            url, header = '', {}
+                        url, header = '', {}
+                        for _ in range(3):
+                            try:
+                                url, header = fn(local)
+                            except Exception:
+                                url, header = '', {}
+                            if url:
+                                break
                         h = {'User-Agent': _zj_UA,
                               'Accept-Encoding': 'identity'}
                         h.update(header or {})

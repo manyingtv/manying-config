@@ -1,0 +1,16 @@
+{
+  "spider": "",
+  "wallpaper": "",
+  "sites": [
+    {
+      "key": "xianqian740",
+      "name": "现签740",
+      "type": 3,
+      "api": "https://manyingtv.github.io/manying-config/py/%E7%8E%B0%E7%AD%BE740.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0
+    }
+  ],
+  "lives": []
+}

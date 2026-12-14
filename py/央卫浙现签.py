@@ -5724,11 +5724,42 @@ _XQ_MODULES = [
 ]
 
 
+# 省级广电模块：非卫视台归省级台（模块内混的地市台在下面单列回地方台）
+_XQ_PROVINCIAL = {
+    'anhui', 'jstv', 'kankanews', 'fjtv', 'bestvfj', 'gdtv', 'hnntv',
+    'hntv', 'jxntv', 'chongqing', 'gzstv', 'yunnan', 'shaanxi', 'gansu',
+    'qinghai', 'ningxia', 'xizang', 'nmtv', 'xinjiang', 'tianjin',
+    'shanxi', 'heilongjiang', 'jlntv', 'liaoning', 'iqilu', 'cztv',
+    'mgtv', 'fengshows', 'hkstv', 'lotustv', 'tdm',
+}
+# 省级模块里混的地市台（台名前缀命中归地方台）
+_XQ_LOCAL_IN_PROVINCIAL = {
+    'fjtv': ('厦视', '福州', '漳州', '三明', '泉州', '南平', '龙岩',
+             '莆田', '平潭', '宁德'),
+    'yunnan': ('临沧', '怒江', '昭通'),
+    'qinghai': ('格尔木', '海东'),
+    'nmtv': ('呼和浩特', '包头', '乌海', '赤峰', '呼伦贝尔', '兴安盟',
+             '通辽', '锡林郭勒', '乌兰察布', '鄂尔多斯', '巴彦淖尔',
+             '阿拉善'),
+    'shanxi': ('太原', '朔州', '忻州', '阳泉', '吕梁', '晋中', '长治',
+               '晋城', '临汾', '运城'),
+    'jlntv': ('长春', '四平', '辽源', '通化', '白山', '白城', '松原'),
+}
+
+
 def _xq_group(key, name, grp):
     if key == 'ipanda':
         return '央视频道'
+    if key == 'bestvfj' and (name.startswith('CCTV')
+                              or name.startswith('中国教育')):
+        return '央视频道'
     if '卫视' in name:
         return '卫视频道'
+    if key in _XQ_PROVINCIAL:
+        for prefix in _XQ_LOCAL_IN_PROVINCIAL.get(key, ()):
+            if name.startswith(prefix):
+                return '地方台'
+        return '省级台'
     return '地方台'
 
 
@@ -5772,12 +5803,13 @@ class Spider(_BaseSpider):
     def homeContent(self, filter=False):
         classes = [{'type_id': 'cctv', 'type_name': '央视频道'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
+                   {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
         return {'class': classes, 'list': _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
         grp = {'cctv': '央视频道', 'ws': '卫视频道',
-                'df': '地方台'}.get(tid)
+                'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list() if grp is None or x['_grp'] == grp]
         lst = _pub(lst)
         return {'list': lst, 'page': 1, 'pagecount': 1,

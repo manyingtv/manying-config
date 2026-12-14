@@ -5365,28 +5365,28 @@ _tdmCHANNELS = [
 ]
 
 _ipandaCHANNELS = [
-    ('ipanda-chengdu', '成都基地 24小时', '央视频道13', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
-    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道13', 'fix|xiongmao01'),
-    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道13', 'fix|xiongmao02'),
-    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道13', 'fix|xiongmao03'),
-    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道13', 'fix|xiongmao04'),
-    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道13', 'fix|xiongmao05'),
-    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道13', 'fix|xiongmao06'),
-    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道13', 'fix|xiongmao07'),
-    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道13', 'fix|xiongmao08'),
-    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道13', 'fix|xiongmao09'),
-    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道13', 'fix|xiongmao10'),
-    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道13', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
-    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道13', 'fix|xiongmao11'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道13', 'fix|xiongmao12'),
-    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道13', 'fix|xiongmao13'),
-    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道13', 'fix|xiongmao14'),
-    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道13', 'fix|xiongmao15'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道13', 'fix|xiongmao16'),
-    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道13', 'fix|xiongmao18'),
-    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道13', 'fix|xiongmao20'),
-    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道13', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
-    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道13', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
+    ('ipanda-chengdu', '成都基地 24小时', '央视频道14', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
+    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道14', 'fix|xiongmao01'),
+    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道14', 'fix|xiongmao02'),
+    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道14', 'fix|xiongmao03'),
+    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道14', 'fix|xiongmao04'),
+    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道14', 'fix|xiongmao05'),
+    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道14', 'fix|xiongmao06'),
+    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道14', 'fix|xiongmao07'),
+    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道14', 'fix|xiongmao08'),
+    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道14', 'fix|xiongmao09'),
+    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道14', 'fix|xiongmao10'),
+    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道14', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
+    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道14', 'fix|xiongmao11'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道14', 'fix|xiongmao12'),
+    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道14', 'fix|xiongmao13'),
+    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道14', 'fix|xiongmao14'),
+    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道14', 'fix|xiongmao15'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道14', 'fix|xiongmao16'),
+    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道14', 'fix|xiongmao18'),
+    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道14', 'fix|xiongmao20'),
+    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道14', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
+    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道14', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
 ]
 
 _mgtvCHANNELS = [
@@ -5799,7 +5799,7 @@ _XQ_LOCAL_IN_PROVINCIAL = {
 
 def _xq_group(key, name, grp):
     if key == 'ipanda':
-        return '央视频道13'
+        return '央视频道14'
     if '卫视' in name:
         return '卫视频道'
     if key in _XQ_PROVINCIAL:
@@ -5816,7 +5816,7 @@ def _all_list():
         # 卫视8台无本省线，还回来走央视频直签；其余卫视本省线优先去重
         if '卫视' in r[1] and r[0] not in _YSP_WS_BACK:
             continue
-        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道13'
+        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道14'
         lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1], 'vod_pic': '',
                     'vod_remarks': grp + '现签', '_grp': grp})
     for r in _zj_CHANNELS:
@@ -6879,7 +6879,11 @@ def rewrite_playlist_urls (text :str ,base_url :str )->str :
     out =[]
     for line in _rs_lines (text ):
         stripped =line .strip ()
-        if not stripped or stripped .startswith ('#'):
+        if not stripped :
+            out .append (line )
+        elif stripped .startswith ('#'):
+            if has_base :
+                line =re .sub (r'URI="([^"]+)"',lambda m :'URI="'+urllib .parse .urljoin (base_url ,m .group (1 ))+'"',line )
             out .append (line )
         elif has_base :
             out .append (urllib .parse .urljoin (base_url ,stripped ))
@@ -7847,15 +7851,20 @@ class Resolver :
         origin =(proxy_prefix or proxy_origin ).rstrip ('/')
         proxy_query ='/proxy?ts='if proxy_prefix is not None else '/proxy.ts?='
         out =[]
+        def seg_url (u ):
+            if is_ts_url (u ):
+                encoded =base64 .urlsafe_b64encode (u .encode ('utf-8')).rstrip (b'=')
+                return f"{origin }{proxy_query }{encoded .decode ('ascii')}"
+            encoded =base64 .urlsafe_b64encode (u .encode ('utf-8')).rstrip (b'=')
+            return f"{origin }/seg?u={encoded .decode ('ascii')}"
         for line in _rs_lines (playlist ):
             stripped =line .strip ()
-            if not stripped or stripped .startswith ('#'):
+            if not stripped :
                 out .append (line )
-            elif is_ts_url (stripped ):
-                encoded =base64 .urlsafe_b64encode (stripped .encode ('utf-8')).rstrip (b'=')
-                out .append (f"{origin }{proxy_query }{encoded .decode ('ascii')}")
+            elif stripped .startswith ('#'):
+                out .append (re .sub (r'URI="([^"]+)"',lambda m :'URI="'+seg_url (m .group (1 ))+'"',line ))
             else :
-                out .append (line )
+                out .append (seg_url (stripped ))
         return ''.join ((ln +'\n'for ln in out ))
     def playback_headers_for_ts_url (self ,real_url :str )->dict :
         try :
@@ -7907,7 +7916,7 @@ class Resolver :
                 miss_probe =probe 
             playback_headers =cctv_playback_headers_for_entry (entry )
             try :
-                status ,content_type ,text =fetch_playlist_http1 (entry .final_url ,playback_headers )
+                status ,content_type ,text ,effective_url =fetch_playlist_http1 (entry .final_url ,playback_headers )
             except YsptpError as err :
                 self .record_recoverable_error (str (err ))
                 with self .state_cast_lock :
@@ -7924,7 +7933,7 @@ class Resolver :
                     return (cached .body ,cached .content_type ,miss_probe )
                 raise err 
             self .clear_recoverable_error_count ()
-            body =rewrite_playlist_urls (text ,entry .final_url )
+            body =rewrite_playlist_urls (text ,effective_url or entry .final_url )
             body =self .proxy_playlist_ts_urls (body ,proxy_origin ,proxy_prefix )
             if float (self .args .playlist_cache_ttl )>0.0 :
                 now =now_f64 ()
@@ -7999,7 +8008,7 @@ def fetch_playlist_http1 (final_url :str ,playback_headers :dict ):
         if status in (301 ,302 ,303 ,307 ,308 )and location :
             current_url =urllib .parse .urljoin (current_url ,location )
             continue
-        return (status ,content_type ,body .decode ('utf-8',errors ='replace'))
+        return (status ,content_type ,body .decode ('utf-8',errors ='replace'),current_url )
     raise YsptpError ('too many redirects fetching playlist')
 def query_param (url :str ,name :str ):
     if '?'not in url :
@@ -8401,6 +8410,20 @@ class _CastHandler(BaseHTTPRequestHandler):
         self.do_GET()
     def _serve_seg(self, real):
         r = _cast_make_resolver()
+        if urllib.parse.urlsplit(real).path.lower().endswith('.m3u8'):
+            # 子清单: 带签名头拉取, 按跳转后真地址改写再回, 播放器不直连官方
+            try:
+                headers = r.playback_headers_for_ts_url(real)
+                status, _ct, text, eff = fetch_playlist_http1(real, headers)
+                if not 200 <= status < 300 or '#EXTM3U' not in text:
+                    raise RuntimeError('sub playlist %s' % status)
+                origin = 'http://' + (self.headers.get('Host') or ('127.0.0.1:%d' % _CAST_PORT))
+                body = r.proxy_playlist_ts_urls(
+                    rewrite_playlist_urls(text, eff or real), origin)
+                self._send(200, body, 'application/vnd.apple.mpegurl')
+            except Exception:
+                self._send(502, 'sub playlist failed')
+            return
         range_value = self.headers.get('Range')
         # 原版无同分片锁: 并发各拉各的, 拉完入缓存
         if True:
@@ -8637,14 +8660,14 @@ class Spider(_BaseSpider):
         return '央卫浙现签'
 
     def homeContent(self, filter=False):
-        classes = [{'type_id': 'cctv', 'type_name': '央视频道13'},
+        classes = [{'type_id': 'cctv', 'type_name': '央视频道14'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
         return {'class': classes, 'list': _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
-        grp = {'cctv': '央视频道13', 'ws': '卫视频道',
+        grp = {'cctv': '央视频道14', 'ws': '卫视频道',
                 'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list()
                if grp is None or x['_grp'] == grp]

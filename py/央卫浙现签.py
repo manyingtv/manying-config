@@ -271,7 +271,7 @@ def _ysp_lp(v):
     return struct.pack('>H', len(d)) + d
 
 def _ysp_guard(ts, guid):
-    body = struct.pack('>I', ts) + _ysp_lp(guid[-5:]) + _ysp_lp('null'[-5:]) + _ysp_lp('null'[-5:]) + _ysp_lp('-1')
+    body = struct.pack('>I', ts) + _ysp_lp(guid[-5:]) + _ysp_lp('') + _ysp_lp('') + _ysp_lp('-1')
     plain = _ysp_lp(body)
     enc = bytearray(_ysp_tea_packet(plain, _ysp_GUARD_TEA_KEY) + struct.pack('>I', _ysp_checksum(plain)))
     for i in range(len(enc)): enc[i] ^= _ysp_GUARD_XOR[i & 7]

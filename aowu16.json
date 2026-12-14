@@ -20,6 +20,15 @@
       "changeable": 0
     },
     {
+      "key": "xianqian_tanzhen",
+      "name": "现签探针",
+      "type": 3,
+      "api": "https://manyingtv.github.io/manying-config/py/%E7%8E%B0%E7%AD%BE%E6%8E%A2%E9%92%88.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0
+    },
+    {
       "key": "Wangwang",
       "name": "旺旺",
       "type": 3,

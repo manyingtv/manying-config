@@ -322,12 +322,13 @@ def _ysp_resolve(cid):
     for row in _ysp_CHANNELS:
         if row[0] == cid:
             defn = row[4] if len(row) > 4 and row[4] else 'fhd'
-            try:
-                data = _ysp_play_url(row[2], row[3], defn)
-            except Exception:
-                return ''
-            if int(data.get('iretcode', -1)) == 0 and data.get('playurl'):
-                return data['playurl']
+            for _ in range(3):
+                try:
+                    data = _ysp_play_url(row[2], row[3], defn)
+                except Exception:
+                    continue
+                if int(data.get('iretcode', -1)) == 0 and data.get('playurl'):
+                    return data['playurl']
             return ''
     return ''
 

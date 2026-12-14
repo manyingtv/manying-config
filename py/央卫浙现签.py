@@ -5830,7 +5830,7 @@ class Spider(_BaseSpider):
             key, local = id.split(':', 1)
             if key == 'zj':
                 url, header = '', {}
-                for _ in range(3):
+                for _ in range(1):
                     try:
                         url, header = _zj_resolve(local)
                     except Exception:
@@ -5844,7 +5844,7 @@ class Spider(_BaseSpider):
                 for k, _chans, fn in _XQ_MODULES:
                     if k == key:
                         url, header = '', {}
-                        for _ in range(3):
+                        for _ in range(1):
                             try:
                                 url, header = fn(local)
                             except Exception:

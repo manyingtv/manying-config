@@ -29,6 +29,15 @@
       "filterable": 0
     },
     {
+      "key": "touping_tanzhen",
+      "name": "投屏探针1",
+      "type": 3,
+      "api": "https://manyingtv.github.io/manying-config/py/%E6%8A%95%E5%B1%8F%E6%8E%A2%E9%92%88.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0
+    },
+    {
       "key": "Wangwang",
       "name": "旺旺",
       "type": 3,

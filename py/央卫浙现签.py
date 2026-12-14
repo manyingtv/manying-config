@@ -5365,28 +5365,28 @@ _tdmCHANNELS = [
 ]
 
 _ipandaCHANNELS = [
-    ('ipanda-chengdu', '成都基地 24小时', '央视频道12', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
-    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道12', 'fix|xiongmao01'),
-    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道12', 'fix|xiongmao02'),
-    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道12', 'fix|xiongmao03'),
-    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道12', 'fix|xiongmao04'),
-    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道12', 'fix|xiongmao05'),
-    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道12', 'fix|xiongmao06'),
-    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道12', 'fix|xiongmao07'),
-    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道12', 'fix|xiongmao08'),
-    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道12', 'fix|xiongmao09'),
-    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道12', 'fix|xiongmao10'),
-    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道12', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
-    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道12', 'fix|xiongmao11'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道12', 'fix|xiongmao12'),
-    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道12', 'fix|xiongmao13'),
-    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道12', 'fix|xiongmao14'),
-    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道12', 'fix|xiongmao15'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道12', 'fix|xiongmao16'),
-    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道12', 'fix|xiongmao18'),
-    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道12', 'fix|xiongmao20'),
-    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道12', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
-    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道12', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
+    ('ipanda-chengdu', '成都基地 24小时', '央视频道13', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
+    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道13', 'fix|xiongmao01'),
+    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道13', 'fix|xiongmao02'),
+    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道13', 'fix|xiongmao03'),
+    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道13', 'fix|xiongmao04'),
+    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道13', 'fix|xiongmao05'),
+    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道13', 'fix|xiongmao06'),
+    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道13', 'fix|xiongmao07'),
+    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道13', 'fix|xiongmao08'),
+    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道13', 'fix|xiongmao09'),
+    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道13', 'fix|xiongmao10'),
+    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道13', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
+    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道13', 'fix|xiongmao11'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道13', 'fix|xiongmao12'),
+    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道13', 'fix|xiongmao13'),
+    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道13', 'fix|xiongmao14'),
+    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道13', 'fix|xiongmao15'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道13', 'fix|xiongmao16'),
+    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道13', 'fix|xiongmao18'),
+    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道13', 'fix|xiongmao20'),
+    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道13', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
+    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道13', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
 ]
 
 _mgtvCHANNELS = [
@@ -5799,7 +5799,7 @@ _XQ_LOCAL_IN_PROVINCIAL = {
 
 def _xq_group(key, name, grp):
     if key == 'ipanda':
-        return '央视频道12'
+        return '央视频道13'
     if '卫视' in name:
         return '卫视频道'
     if key in _XQ_PROVINCIAL:
@@ -5816,7 +5816,7 @@ def _all_list():
         # 卫视8台无本省线，还回来走央视频直签；其余卫视本省线优先去重
         if '卫视' in r[1] and r[0] not in _YSP_WS_BACK:
             continue
-        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道12'
+        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道13'
         lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1], 'vod_pic': '',
                     'vod_remarks': grp + '现签', '_grp': grp})
     for r in _zj_CHANNELS:
@@ -6118,6 +6118,102 @@ import urllib.error, urllib.parse, urllib.request, uuid
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 LINK_IDLE_TIMEOUT = 15.0
+
+# ---- pool.py 连接池移植（原版 transport 接线） ----
+import select as _select
+class _CastLease:
+    def __init__(self,pool,key,connection,response,url):
+        self.pool,self.key,self.connection,self.raw=pool,key,connection,response
+        self.url=url;self.code=response.status;self.msg=response.reason
+        self.closed=False;self.failed=False;self.exhausted=response.length==0
+    def __getattr__(self,name):return getattr(self.raw,name)
+    def geturl(self):return self.url
+    def _read(self,method,*args):
+        try:
+            data=getattr(self.raw,method)(*args)
+            self.exhausted=self.raw.length==0 or (not data and self.raw.isclosed())
+            return data
+        except BaseException:
+            self.failed=True;raise
+    def read(self,*args):return self._read('read',*args)
+    def read1(self,*args):return self._read('read1',*args)
+    def close(self):
+        if self.closed:return
+        self.closed=True
+        reusable=self.exhausted and not self.failed and not self.raw.will_close
+        try:self.raw.close()
+        finally:self.pool.release(self.key,self.connection,reusable)
+    def __enter__(self):return self
+    def __exit__(self,*unused):self.close()
+class _CastPool:
+    def __init__(self,idle_seconds=10,max_idle=4,max_active=8):
+        self.idle_seconds=idle_seconds;self.max_idle=max_idle;self.max_active=max_active
+        self.lock=threading.Lock();self.idle=collections.defaultdict(list);self.limits={}
+        self.context=ssl.create_default_context()
+    def acquire(self,key,timeout,context):
+        with self.lock:limit=self.limits.setdefault(key,threading.BoundedSemaphore(self.max_active))
+        if not limit.acquire(timeout=timeout):raise TimeoutError('connection_pool_busy')
+        connection=None
+        with self.lock:
+            while self.idle[key]:
+                candidate,returned=self.idle[key].pop()
+                stale=time.monotonic()-returned>self.idle_seconds or candidate.sock is None
+                if not stale:
+                    try:stale=bool(_select.select([candidate.sock],[],[],0)[0])
+                    except (OSError,ValueError):stale=True
+                if stale:candidate.close()
+                else:connection=candidate;break
+        reused=connection is not None
+        if connection is None:
+            scheme,host,port,_=key
+            connection=http.client.HTTPSConnection(host,port,timeout=timeout,context=context) if scheme=='https' else http.client.HTTPConnection(host,port,timeout=timeout)
+        connection.timeout=timeout
+        if connection.sock:connection.sock.settimeout(timeout)
+        return connection,reused
+    def release(self,key,connection,reusable):
+        with self.lock:
+            if reusable and connection.sock is not None and len(self.idle[key])<self.max_idle:
+                self.idle[key].append((connection,time.monotonic()))
+            else:connection.close()
+            self.limits[key].release()
+    def open(self,url,method='GET',headers=None,data=None,timeout=20,context=None,scope='cdn'):
+        parts=urllib.parse.urlsplit(url)
+        if parts.scheme not in ('http','https') or not parts.hostname or parts.username or parts.password:
+            raise ValueError('invalid_http_origin')
+        context=context or self.context
+        key=(parts.scheme,parts.hostname,parts.port or (443 if parts.scheme=='https' else 80),id(context) if parts.scheme=='https' else None)
+        timeout=timeout if isinstance(timeout,(int,float)) else 20
+        target=urllib.parse.urlunsplit(('', '',parts.path or '/',parts.query,''))
+        outgoing={k:v for k,v in (headers or {}).items() if k.lower()!='connection'}
+        outgoing['Connection']='keep-alive'
+        for attempt in range(2):
+            connection,reused=self.acquire(key,timeout,context)
+            try:
+                connection.request(method,target,body=data,headers=outgoing)
+                response=connection.getresponse()
+                return _CastLease(self,key,connection,response,url)
+            except BaseException as exc:
+                self.release(key,connection,False)
+                if not (attempt==0 and reused and method in ('GET','HEAD') and isinstance(exc,(OSError,http.client.HTTPException))):raise
+        raise RuntimeError('unreachable')
+    def close(self):
+        with self.lock:
+            for items in self.idle.values():
+                for connection,_ in items:connection.close()
+            self.idle.clear()
+_cast_pool=_CastPool()
+class _CastPooledHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self,pool):super().__init__();self.pool=pool
+    def http_open(self,request):
+        headers=dict(request.unredirected_hdrs)
+        headers.update({k:v for k,v in request.headers.items() if k not in headers})
+        return self.pool.open(request.full_url,request.get_method(),headers,request.data,request.timeout,scope='control')
+class _CastPooledHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self,pool,context):super().__init__(context=context);self.pool=pool;self.context=context
+    def https_open(self,request):
+        headers=dict(request.unredirected_hdrs)
+        headers.update({k:v for k,v in request.headers.items() if k not in headers})
+        return self.pool.open(request.full_url,request.get_method(),headers,request.data,request.timeout,self.context,scope='control')
 server_port = 18979
 def set_cast_resolver_ready(ready):
     pass
@@ -6836,8 +6932,7 @@ class HttpClient :
         else :
             self ._ctx =ssl .create_default_context ()
         jar =http .cookiejar .CookieJar ()
-        https_handler =urllib .request .HTTPSHandler (context =self ._ctx )
-        self ._opener =urllib .request .build_opener (urllib .request .ProxyHandler ({}),urllib .request .HTTPCookieProcessor (jar ),https_handler )
+        self ._opener =urllib .request .build_opener (urllib .request .ProxyHandler ({}),urllib .request .HTTPCookieProcessor (jar ),_CastPooledHTTPHandler (_cast_pool ),_CastPooledHTTPSHandler (_cast_pool ,self ._ctx ))
         self ._jar =jar 
     def _send (self ,method :str ,url :str ,headers :dict ,data :bytes |None )->HttpResponse :
         req =urllib .request .Request (url ,data =data ,method =method )
@@ -7891,47 +7986,19 @@ def _playback_request_headers (playback_headers :dict ,extra :dict |None =None )
         headers .update (extra )
     return headers 
 def fetch_playlist_http1 (final_url :str ,playback_headers :dict ):
-    current_url =final_url 
+    current_url =final_url
     for _ in range (4 ):
         try :
-            parts =urllib .parse .urlsplit (current_url )
-        except ValueError as e :
-            raise YsptpError (f'invalid final URL: {e }')
-        if parts .scheme not in ('http','https'):
-            raise YsptpError (f'manual playlist fetch currently expects http or https URL, got {parts .scheme }')
-        host =parts .hostname 
-        if not host :
-            raise YsptpError ('final URL missing host')
-        is_https =(parts .scheme =='https')
-        port =parts .port or (443 if is_https else 80 )
-        host_header =f'{host }:{parts .port }'if parts .port else host 
-        target =parts .path or '/'
-        if parts .query :
-            target +='?'+parts .query 
-        headers =_playback_request_headers (playback_headers )
-        headers ['Host']=host_header 
-        if is_https :
-            conn =http .client .HTTPSConnection (host ,port ,timeout =20 ,context =ssl .create_default_context ())
-        else :
-            conn =http .client .HTTPConnection (host ,port ,timeout =20 )
-        try :
-            try :
-                conn .request ('GET',target ,headers =headers )
-                resp =conn .getresponse ()
-            except Exception as e :
-                raise YsptpError (_normalize_network_error (e ))
-            status =resp .status 
-            loc =resp .getheader ('Location')
-            content_type =resp .getheader ('Content-Type')or 'application/vnd.apple.mpegurl'
-            try :
-                body =resp .read ()
-            except Exception as e :
-                raise YsptpError (_normalize_network_error (e ))
-        finally :
-            conn .close ()
-        if status in (301 ,302 ,303 ,307 ,308 )and loc :
-            current_url =urllib .parse .urljoin (current_url ,loc )
-            continue 
+            with _cast_pool .open (current_url ,headers =_playback_request_headers (playback_headers ),scope ='manifest')as response :
+                status =response .status
+                location =response .getheader ('Location')
+                content_type =response .getheader ('Content-Type')or 'application/vnd.apple.mpegurl'
+                body =response .read ()
+        except Exception as e :
+            raise YsptpError (_normalize_network_error (e ))
+        if status in (301 ,302 ,303 ,307 ,308 )and location :
+            current_url =urllib .parse .urljoin (current_url ,location )
+            continue
         return (status ,content_type ,body .decode ('utf-8',errors ='replace'))
     raise YsptpError ('too many redirects fetching playlist')
 def query_param (url :str ,name :str ):
@@ -8019,6 +8086,8 @@ def _cast_data_dir():
     except Exception:
         pass
     cands += [os.path.join(os.getcwd(), '.ysp_cast12'), '/data/local/tmp/.ysp_cast12']
+    # 已有身份的目录优先，避免权限翻转时换身份
+    cands.sort(key=lambda d: 0 if d and os.path.isfile(os.path.join(d, 'device-state-rs.json')) else 1)
     for d in cands:
         if not d:
             continue
@@ -8323,7 +8392,8 @@ class _CastHandler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', 'no-cache, no-store, max-age=0')
+        self.send_header('Access-Control-Allow-Origin', '*')
         self.end_headers()
         if self.command != 'HEAD' and body:
             self.wfile.write(body)
@@ -8352,13 +8422,11 @@ class _CastHandler(BaseHTTPRequestHandler):
                 self._send(502, 'missing playback headers')
                 return
             extra = {'Range': header_value_clean(range_value)} if range_value else {}
-            req = urllib.request.Request(
-                real, method='HEAD' if self.command == 'HEAD' else 'GET',
-                headers=_playback_request_headers(headers, extra))
             try:
-                resp = urllib.request.urlopen(req, timeout=30)
-            except urllib.error.HTTPError as e:
-                resp = e
+                resp = _cast_pool.open(
+                    real, method='HEAD' if self.command == 'HEAD' else 'GET',
+                    headers=_playback_request_headers(headers, extra),
+                    timeout=30, scope='segment')
             except Exception:
                 self._send(502, 'upstream segment failed')
                 return
@@ -8366,10 +8434,10 @@ class _CastHandler(BaseHTTPRequestHandler):
             try:
                 status = resp.status
                 passed = {}
-                for k, v in resp.headers.items():
+                for k, v in resp.getheaders():
                     lk = k.lower()
                     if lk in ('content-type', 'content-range',
-                              'accept-ranges', 'content-length'):
+                              'accept-ranges', 'content-length', 'location'):
                         passed[lk.title()] = v
                 ctype = passed.get('Content-Type') or 'video/mp2t'
                 self.send_response(status)
@@ -8438,6 +8506,9 @@ class _CastHandler(BaseHTTPRequestHandler):
         committed = False
         try:
             parts = urllib.parse.urlsplit(self.path)
+            if parts.path == '/health':
+                self._send(200, '{"ready": true}', 'application/json')
+                return
             if parts.path in ('/proxy.ts', '/proxy'):
                 token = proxy_ts_token(self.path)
                 if not token:
@@ -8566,14 +8637,14 @@ class Spider(_BaseSpider):
         return '央卫浙现签'
 
     def homeContent(self, filter=False):
-        classes = [{'type_id': 'cctv', 'type_name': '央视频道12'},
+        classes = [{'type_id': 'cctv', 'type_name': '央视频道13'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
         return {'class': classes, 'list': _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
-        grp = {'cctv': '央视频道12', 'ws': '卫视频道',
+        grp = {'cctv': '央视频道13', 'ws': '卫视频道',
                 'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list()
                if grp is None or x['_grp'] == grp]

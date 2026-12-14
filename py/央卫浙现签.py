@@ -223,6 +223,7 @@ import json
 import os
 import re
 import struct
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -318,7 +319,7 @@ def _ysp_play_url(channel_id, live_pid, defn='fhd'):
 _ysp_CHANNELS = [('cctv1', 'CCTV1综合', '2024078201', '600001859', ''), ('cctv2', 'CCTV2财经', '2024075401', '600001800', ''), ('cctv3', 'CCTV3综艺', '2024068501', '600001801', ''), ('cctv4', 'CCTV4中文国际', '2029797101', '600001814', ''), ('cctv5', 'CCTV5体育', '2024078401', '600001818', ''), ('cctv5p', 'CCTV5+体育赛事', '2024078001', '600001817', ''), ('cctv6', 'CCTV6电影', '2013693901', '600108442', ''), ('cctv7', 'CCTV7国防军事', '2024072001', '600004092', ''), ('cctv8', 'CCTV8电视剧', '2029793001', '600001803', ''), ('cctv9', 'CCTV9纪录', '2024078601', '600004078', ''), ('cctv10', 'CCTV10科教', '2024078701', '600001805', ''), ('cctv11', 'CCTV11戏曲', '2027248701', '600001806', ''), ('cctv12', 'CCTV12社会与法', '2027248801', '600001807', ''), ('cctv13', 'CCTV13新闻', '2029797201', '600001811', ''), ('cctv14', 'CCTV14少儿', '2027248901', '600001809', ''), ('cctv15', 'CCTV15音乐', '2027249001', '600001815', ''), ('cctv16', 'CCTV16奥林匹克', '2027249101', '600098637', ''), ('cctv164k', 'CCTV16 4K', '2027249301', '600099502', ''), ('cctv17', 'CCTV17农业农村', '2027249401', '600001810', ''), ('cctv4k', 'CCTV4K超高清', '2029810301', '600002264', ''), ('cctv8k', 'CCTV8K超高清', '2026774101', '600156816', ''), ('cgtn', 'CGTN', '2024181701', '600014550', ''), ('cgtnfy', 'CGTN法语', '2024181801', '600084704', ''), ('cgtney', 'CGTN俄语', '2024181901', '600084758', ''), ('cgtnalby', 'CGTN阿拉伯语', '2024182001', '600084782', ''), ('cgtnxby', 'CGTN西班牙语', '2024182101', '600084744', ''), ('cgtnwyjl', 'CGTN纪录', '2024182301', '600084781', ''), ('cctvfyjc', 'CCTV风云剧场', '2025637103', '600099658', 'shd'), ('cctvdyjc', 'CCTV第一剧场', '2026874203', '600099655', 'shd'), ('cctvhjjc', 'CCTV怀旧剧场', '2026874303', '600099620', 'shd'), ('bjws', '北京卫视', '2024052703', '600002309', ''), ('jsws', '江苏卫视', '2024171103', '600002521', ''), ('dfws', '东方卫视', '2024054503', '600002483', ''), ('zjws', '浙江卫视', '2024054703', '600002520', ''), ('hnws', '湖南卫视', '2024054803', '600002475', ''), ('hbws', '湖北卫视', '2024171203', '600002508', ''), ('gdws', '广东卫视', '2024060903', '600002485', ''), ('gxws', '广西卫视', '2024060703', '600002509', ''), ('hljws', '黑龙江卫视', '2029797003', '600002498', ''), ('hnws2', '海南卫视', '2024055603', '600002506', ''), ('cqws', '重庆卫视', '2024061103', '600002531', ''), ('szws', '深圳卫视', '2024061303', '600002481', ''), ('scws', '四川卫视', '2024061403', '600002516', ''), ('henanws', '河南卫视', '2029797303', '600002525', ''), ('fjdnhz', '东南卫视', '2024061503', '600002484', ''), ('gzhws', '贵州卫视', '2024061603', '600002490', ''), ('jxws', '江西卫视', '2024061703', '600002503', ''), ('lnws', '辽宁卫视', '2024171303', '600002505', ''), ('ahws', '安徽卫视', '2024171403', '600002532', ''), ('hbws2', '河北卫视', '2024171503', '600002493', ''), ('sdws', '山东卫视', '2029787903', '600002513', ''), ('tjws', '天津卫视', '2019927003', '600152137', ''), ('jlws', '吉林卫视', '2025561503', '600190405', ''), ('shanxiws', '陕西卫视', '2029795103', '600190400', ''), ('nxws', '宁夏卫视', '2025608503', '600190737', ''), ('nmgws', '内蒙古卫视', '2025561203', '600190401', ''), ('ynws', '云南卫视', '2025561303', '600190402', ''), ('shanxiws2', '山西卫视', '2025560803', '600190407', ''), ('qhws', '青海卫视', '2025559103', '600190406', ''), ('xzws', '西藏卫视', '2025558003', '600190403', ''), ('cetv1', 'CETV1', '2022823801', '600171827', ''), ('gxpd', '国学频道', '2029360403', '600213139', ''), ('xjws', '新疆卫视', '2019927403', '600152138', '')]
 
 
-def _ysp_resolve(cid):
+def _ysp_sign_once(cid):
     for row in _ysp_CHANNELS:
         if row[0] == cid:
             defn = row[4] if len(row) > 4 and row[4] else 'fhd'
@@ -330,6 +331,55 @@ def _ysp_resolve(cid):
                 return data['playurl']
             return ''
     return ''
+
+
+_ysp_cache = {}
+_ysp_inflight = {}
+_ysp_lock = threading.Lock()
+_ysp_CACHE_TTL = 300
+
+
+def _ysp_resolve(cid):
+    now = time.time()
+    with _ysp_lock:
+        hit = _ysp_cache.get(cid)
+        if hit and now - hit[1] < _ysp_CACHE_TTL:
+            return hit[0]
+        ev = _ysp_inflight.get(cid)
+        if ev is None:
+            ev = threading.Event()
+            _ysp_inflight[cid] = ev
+            owner = True
+        else:
+            owner = False
+    if not owner:
+        ev.wait(12)
+        with _ysp_lock:
+            hit = _ysp_cache.get(cid)
+            if hit and time.time() - hit[1] < _ysp_CACHE_TTL:
+                return hit[0]
+        return ''
+    try:
+        url = _ysp_sign_once(cid)
+        if url:
+            with _ysp_lock:
+                _ysp_cache[cid] = (url, time.time())
+        return url
+    finally:
+        with _ysp_lock:
+            _ysp_inflight.pop(cid, None)
+        ev.set()
+
+
+def _ysp_prefetch(cid):
+    with _ysp_lock:
+        hit = _ysp_cache.get(cid)
+        if hit and time.time() - hit[1] < _ysp_CACHE_TTL:
+            return
+        if cid in _ysp_inflight:
+            return
+    threading.Thread(target=_ysp_resolve, args=(cid,),
+                     daemon=True).start()
 
 
 def _zj_resolve(cid):
@@ -5817,6 +5867,8 @@ class Spider(_BaseSpider):
 
     def detailContent(self, ids):
         cid = ids[0] if ids else ''
+        if isinstance(cid, str) and cid.startswith('ysp:'):
+            _ysp_prefetch(cid.split(':', 1)[1])
         name = cid
         for x in _all_list():
             if x['vod_id'] == cid:

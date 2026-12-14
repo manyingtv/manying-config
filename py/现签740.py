@@ -333,6 +333,94 @@ def _ysp_resolve(cid):
     return ''
 
 
+
+# ---- 央视频本地服务：预签缓存 + 302，点台不等现签 ----
+import threading as _ysp_threading
+from http.server import BaseHTTPRequestHandler as _YspHandler
+from http.server import ThreadingHTTPServer as _YspServer
+
+_YSP_PORT = 18978
+_YSP_CACHE_TTL = 900          # 签名地址缓存15分钟，期内不重签
+_YSP_PRESIGN_GAP = 3          # 预签间隔3秒，克制限频
+_ysp_cache = {}               # cid -> (url, expire_ts)
+_ysp_cache_lock = _ysp_threading.Lock()
+_ysp_signing = set()
+_ysp_server_started = False
+
+
+def _ysp_cached(cid):
+    with _ysp_cache_lock:
+        item = _ysp_cache.get(cid)
+    if item and item[1] > time.time():
+        return item[0]
+    return ''
+
+
+def _ysp_sign_and_cache(cid):
+    url = _ysp_cached(cid)
+    if url:
+        return url
+    with _ysp_cache_lock:
+        if cid in _ysp_signing:
+            return ''
+        _ysp_signing.add(cid)
+    try:
+        url = _ysp_resolve(cid)   # 只签一次，失败不重试
+        if url:
+            with _ysp_cache_lock:
+                _ysp_cache[cid] = (url, time.time() + _YSP_CACHE_TTL)
+        return url
+    finally:
+        with _ysp_cache_lock:
+            _ysp_signing.discard(cid)
+
+
+def _ysp_presign_loop():
+    while True:
+        for row in _ysp_CHANNELS:      # 央视+卫视共63台一轮
+            if not _ysp_cached(row[0]):
+                try:
+                    _ysp_sign_and_cache(row[0])
+                except Exception:
+                    pass
+                time.sleep(_YSP_PRESIGN_GAP)
+        time.sleep(60)
+
+
+class _YspReqHandler(_YspHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        m = re.match(r'^/ysp/([A-Za-z0-9_]+)', self.path)
+        if not m:
+            self.send_response(404)
+            self.end_headers()
+            return
+        cid = m.group(1)
+        url = _ysp_cached(cid) or _ysp_sign_and_cache(cid)
+        if not url:
+            self.send_response(502)
+            self.end_headers()
+            return
+        self.send_response(302)
+        self.send_header('Location', url)
+        self.end_headers()
+
+
+def _ysp_start_service():
+    global _ysp_server_started
+    if _ysp_server_started:
+        return
+    _ysp_server_started = True
+    try:
+        srv = _YspServer(('127.0.0.1', _YSP_PORT), _YspReqHandler)
+    except Exception:
+        return
+    _ysp_threading.Thread(target=srv.serve_forever, daemon=True).start()
+    _ysp_threading.Thread(target=_ysp_presign_loop, daemon=True).start()
+
+
 def _zj_resolve(cid):
     for row in _zj_CHANNELS:
         if row[0] != cid:
@@ -5795,7 +5883,7 @@ except Exception:
 
 class Spider(_BaseSpider):
     def init(self, extend=''):
-        pass
+        _ysp_start_service()
 
     def getName(self):
         return '央卫浙现签'
@@ -5858,8 +5946,9 @@ class Spider(_BaseSpider):
                         return {'parse': 0, 'url': url or '', 'header': h}
                 return {'parse': 0, 'url': '', 'header': {}}
             id = local
-        url = _ysp_resolve(id)
-        return {'parse': 0, 'url': url,
+        _ysp_start_service()
+        return {'parse': 0,
+                'url': 'http://127.0.0.1:%d/ysp/%s.m3u8' % (_YSP_PORT, id),
                 'header': {'User-Agent': 'qqlive',
                            'Referer': 'https://live.cctv.cn/'}}
 

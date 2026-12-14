@@ -1,0 +1,16 @@
+{
+  "spider": "",
+  "wallpaper": "",
+  "sites": [
+    {
+      "key": "yangshipin_xianqian",
+      "name": "央视频现签",
+      "type": 3,
+      "api": "https://manyingtv.github.io/manying-config/py/%E5%A4%AE%E8%A7%86%E9%A2%91%E7%8E%B0%E7%AD%BE.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0
+    }
+  ],
+  "lives": []
+}

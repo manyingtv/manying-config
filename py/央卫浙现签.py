@@ -5365,28 +5365,28 @@ _tdmCHANNELS = [
 ]
 
 _ipandaCHANNELS = [
-    ('ipanda-chengdu', '成都基地 24小时', '央视频道11', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
-    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道11', 'fix|xiongmao01'),
-    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道11', 'fix|xiongmao02'),
-    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道11', 'fix|xiongmao03'),
-    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道11', 'fix|xiongmao04'),
-    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道11', 'fix|xiongmao05'),
-    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道11', 'fix|xiongmao06'),
-    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道11', 'fix|xiongmao07'),
-    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道11', 'fix|xiongmao08'),
-    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道11', 'fix|xiongmao09'),
-    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道11', 'fix|xiongmao10'),
-    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道11', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
-    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道11', 'fix|xiongmao11'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道11', 'fix|xiongmao12'),
-    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道11', 'fix|xiongmao13'),
-    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道11', 'fix|xiongmao14'),
-    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道11', 'fix|xiongmao15'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道11', 'fix|xiongmao16'),
-    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道11', 'fix|xiongmao18'),
-    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道11', 'fix|xiongmao20'),
-    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道11', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
-    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道11', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
+    ('ipanda-chengdu', '成都基地 24小时', '央视频道12', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
+    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道12', 'fix|xiongmao01'),
+    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道12', 'fix|xiongmao02'),
+    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道12', 'fix|xiongmao03'),
+    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道12', 'fix|xiongmao04'),
+    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道12', 'fix|xiongmao05'),
+    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道12', 'fix|xiongmao06'),
+    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道12', 'fix|xiongmao07'),
+    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道12', 'fix|xiongmao08'),
+    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道12', 'fix|xiongmao09'),
+    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道12', 'fix|xiongmao10'),
+    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道12', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
+    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道12', 'fix|xiongmao11'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道12', 'fix|xiongmao12'),
+    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道12', 'fix|xiongmao13'),
+    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道12', 'fix|xiongmao14'),
+    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道12', 'fix|xiongmao15'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道12', 'fix|xiongmao16'),
+    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道12', 'fix|xiongmao18'),
+    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道12', 'fix|xiongmao20'),
+    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道12', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
+    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道12', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
 ]
 
 _mgtvCHANNELS = [
@@ -5799,7 +5799,7 @@ _XQ_LOCAL_IN_PROVINCIAL = {
 
 def _xq_group(key, name, grp):
     if key == 'ipanda':
-        return '央视频道11'
+        return '央视频道12'
     if '卫视' in name:
         return '卫视频道'
     if key in _XQ_PROVINCIAL:
@@ -5816,7 +5816,7 @@ def _all_list():
         # 卫视8台无本省线，还回来走央视频直签；其余卫视本省线优先去重
         if '卫视' in r[1] and r[0] not in _YSP_WS_BACK:
             continue
-        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道11'
+        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道12'
         lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1], 'vod_pic': '',
                     'vod_remarks': grp + '现签', '_grp': grp})
     for r in _zj_CHANNELS:
@@ -6117,7 +6117,6 @@ import random, re, secrets, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request, uuid
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
 LINK_IDLE_TIMEOUT = 15.0
 server_port = 18979
 def set_cast_resolver_ready(ready):
@@ -8012,48 +8011,129 @@ _CAST_SEG_CACHE_MAX = 64 * 1024 * 1024
 _CAST_SEG_CACHE_TTL = 300.0
 
 def _cast_data_dir():
-    cands = []
+    # 原版 worker 显式传固定 data 目录；并版钉死持久目录优先，
+    # 不随 py 缓存目录变化换身份。与探针隔离目录/文件名。
+    cands = ['/sdcard/.ysp_cast12']
     try:
-        cands.append(os.path.dirname(os.path.abspath(__file__)))
+        cands.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.ysp_cast12'))
     except Exception:
         pass
-    cands += [os.getcwd(), '/sdcard', '/data/local/tmp']
+    cands += [os.path.join(os.getcwd(), '.ysp_cast12'), '/data/local/tmp/.ysp_cast12']
     for d in cands:
         if not d:
             continue
         try:
             os.makedirs(d, exist_ok=True)
-            p = os.path.join(d, '.ysp_cast_write_test')
-            with open(p, 'w') as f:
+            t = os.path.join(d, '.perm_test')
+            with open(t, 'w') as f:
                 f.write('ok')
-            os.remove(p)
+            os.remove(t)
             return d
         except Exception:
             continue
     return os.getcwd()
 
+_cast_resolver_lock = threading.Lock()
+
+def _cast_install_pacing(r):
+    # transport.py: control 全程串行、票内三步间隔0、失败后60s保守节流
+    r._pace_lock = threading.Lock()
+    r._pace_last_start = 0.0
+    r._pace_last_end = 0.0
+    r._conservative_until = 0.0
+    r._ticket_context = threading.local()
+    @contextlib.contextmanager
+    def control_slot(label):
+        with r.control_cast_lock, r._pace_lock:
+            interval = max(0.0, float(r.args.refresh_interval))
+            ctx = r._ticket_context
+            previous = getattr(ctx, 'previous', None)
+            inside = getattr(ctx, 'active', False)
+            expected = {'live_v1_02': 'live_v1_01', 'vdn_getstream': 'live_v1_02'}
+            conservative = time.monotonic() < r._conservative_until
+            if inside and not conservative and expected.get(label) == previous and label in expected:
+                interval = 0.0
+            reference = r._pace_last_end if conservative else r._pace_last_start
+            wait = max(0.0, interval - (time.monotonic() - reference)) if reference else 0.0
+            if wait:
+                time.sleep(wait)
+            jitter = r.control_step_jitter_duration()
+            if jitter:
+                time.sleep(jitter)
+            r._pace_last_start = time.monotonic()
+            try:
+                yield
+            except BaseException:
+                r._conservative_until = time.monotonic() + 60.0
+                raise
+            finally:
+                r._pace_last_end = time.monotonic()
+                with r.state_cast_lock:
+                    r.state.last_control_request_at = time.time()
+                if inside:
+                    ctx.previous = label
+    r.control_request_slot = control_slot
+    orig_resolve = r.resolve_channel_once
+    def resolve(*a, **kw):
+        ctx = r._ticket_context
+        old = (getattr(ctx, 'active', False), getattr(ctx, 'previous', None))
+        ctx.active = True
+        ctx.previous = None
+        try:
+            return orig_resolve(*a, **kw)
+        except YsptpError:
+            r._conservative_until = time.monotonic() + 60.0
+            raise
+        finally:
+            ctx.active, ctx.previous = old
+    r.resolve_channel_once = resolve
+
+def _cast_init_resolver(r):
+    # vendor init_resolver: 预热会话, 失败退避 15*1.5^n 上限60, HTTP400轮换身份
+    retry = 0
+    while True:
+        try:
+            r.ensure_slot_session(0)
+            return
+        except Exception as e:
+            retry += 1
+            if 'HTTP 400' in str(e):
+                try:
+                    r.rotate_device_on_400('init:' + str(e)[:60])
+                except Exception:
+                    pass
+            time.sleep(min(15.0 * (1.5 ** min(retry - 1, 4)), 60.0))
+
 def _cast_make_resolver():
     global _cast_resolver
     if _cast_resolver is not None:
         return _cast_resolver
-    d = _cast_data_dir()
-    args = argparse.Namespace(
-        host='127.0.0.1', port=_CAST_PORT, timeout=10.0, insecure_tls=False,
-        # worker.py TICKET_TIMING：原版 60 秒一票且刷新失败即丢票，
-        # 多台同刷会撞 VDN 内部错误整段 503；签名地址本身活几小时。
-        cache_ttl=600.0, stale_while_refresh_ttl=1800.0,
-        refresh_error_cooldown=60.0,
-        playlist_cache_ttl=2.0, background_refresh_queue_limit=4,
-        http_workers=16, http_queue_limit=1000,
-        identity_reset_error_threshold=0, identity_reset_cooldown=300.0,
-        refresh_interval=1.0, control_step_jitter_min_ms=0,
-        control_step_jitter_max_ms=0, heartbeat_interval=30.0,
-        heartbeat_ttl_guard=60.0, session_ttl=7200.0,
-        meta_json=os.path.join(d, '.ysp_cast_meta.json'),
-        device_json=os.path.join(d, '.ysp_cast_device.json'),
-        links_per_device=6, zap_debounce=0.0)
-    _cast_resolver = Resolver(args)
-    return _cast_resolver
+    with _cast_resolver_lock:
+        if _cast_resolver is not None:
+            return _cast_resolver
+        d = _cast_data_dir()
+        args = argparse.Namespace(
+            host='127.0.0.1', port=_CAST_PORT, timeout=10.0, insecure_tls=False,
+            cache_ttl=600.0, stale_while_refresh_ttl=1800.0,
+            refresh_error_cooldown=60.0,
+            playlist_cache_ttl=2.0, background_refresh_queue_limit=4,
+            http_workers=16, http_queue_limit=1000,
+            identity_reset_error_threshold=0, identity_reset_cooldown=300.0,
+            refresh_interval=1.0, control_step_jitter_min_ms=0,
+            control_step_jitter_max_ms=0, heartbeat_interval=30.0,
+            heartbeat_ttl_guard=60.0, session_ttl=7200.0,
+            meta_json=os.path.join(d, 'proxy-cache-state-rs.json'),
+            device_json=os.path.join(d, 'device-state-rs.json'),
+            links_per_device=6, zap_debounce=0.0)
+        r = Resolver(args)
+        _cast_install_pacing(r)
+        _cast_resolver = r
+        # vendor main 三件套: 心跳 + 后台刷新 + 预热(后台, 不堵点击)
+        r.start_heartbeat()
+        r.start_refresh_worker()
+        threading.Thread(target=_cast_init_resolver, args=(r,),
+                         daemon=True, name='cast-init').start()
+        return r
 
 def _cast_enc(url):
     return base64.urlsafe_b64encode(url.encode()).rstrip(b'=').decode()
@@ -8084,79 +8164,6 @@ _CAST_MAP = {'cctv1': 'cctv1', 'cctv2': 'cctv2', 'cctv3': 'cctv3',
              'cctv8k': 'cctv8k', 'cctv164k': 'cctv164k', 'cgtn': 'cgtn',
              'cgtnfy': 'cgtnfr', 'cgtney': 'cgtnru', 'cgtnalby': 'cgtnar',
              'cgtnxby': 'cgtnes', 'cgtnwyjl': 'cgtndoc'}
-
-def _cast_playlist_text(chan, force_ticket=False, verify=False):
-    # 清单刷新：2 秒内同台只拉一次官方（播放器几秒一刷，不重复打官方）；
-    # 拉失败回退 20 秒内旧清单。verify=进播放验活：不吃 2 秒/20 秒旧清单，
-    # 实拉一次，失败（任何状态码/超时/非清单）自动换票重试一次。
-    # force_ticket=直接换新票再拉（重进失败时旧票可能已死但未过期，
-    # 原来只有 401/403/404 才换票，票缓存 600 秒内重进一直拿死票）。
-    with _cast_lock:
-        lock = _cast_playlist_locks.setdefault(chan, threading.Lock())
-    with lock:
-        now = time.time()
-        with _cast_lock:
-            hit = _cast_playlist_cache.get(chan)
-        if not verify and not force_ticket and hit and now - hit[1] < 2.0:
-            return hit[0], 200
-        r = _cast_make_resolver()
-        with r.state_cast_lock:
-            r.state.channel_last_access[chan] = now
-        if force_ticket:
-            with r.state_cast_lock:
-                r.state.cache.pop(chan, None)
-                r.state.playlist_cache.pop(chan, None)
-            with _cast_lock:
-                _cast_playlist_cache.pop(chan, None)
-                hit = None
-            r.clear_channel_cooldown(chan)
-        entry = r.ensure_channel(chan, force=force_ticket)
-        last_err = None
-        for attempt in range(2):
-            headers = cctv_playback_headers_for_entry(entry)
-            try:
-                status, ctype, text = fetch_playlist_http1(entry.final_url, headers)
-            except Exception as e:
-                status, text, last_err = 0, '', e
-            if 200 <= status < 300 and '#EXTM3U' in text:
-                body = _cast_rewrite_all(text, entry.final_url)
-                with _cast_lock:
-                    _cast_playlist_cache[chan] = (body, time.time(), entry.final_url)
-                r.clear_channel_cooldown(chan)
-                with r.state_cast_lock:
-                    r.state.channel_last_access[chan] = time.time()
-                return body, status
-            if attempt == 0 and (verify or force_ticket
-                                 or status in (401, 403, 404, 410)):
-                # 换票重试一次：清票缓存+清单缓存+冷却，配额名额保留本台
-                with r.state_cast_lock:
-                    r.state.cache.pop(chan, None)
-                    r.state.playlist_cache.pop(chan, None)
-                with _cast_lock:
-                    _cast_playlist_cache.pop(chan, None)
-                r.clear_channel_cooldown(chan)
-                entry = r.ensure_channel(chan, force=True)
-                continue
-            last_err = YsptpError('清单 HTTP %s' % status)
-            break
-        if not verify and hit and time.time() - hit[1] < 20.0:
-            return hit[0], 200
-        raise last_err or YsptpError('清单失败')
-
-
-def _cast_verify_entry(chan):
-    # 进播放前验活：实拉清单一次（不吃旧缓存）；失败已在内部换票重试一次。
-    # 验活本身失败不挡播放，播放器再拉时还会走一遍换票逻辑。
-    _cast_start_server()
-    try:
-        _cast_playlist_text(chan, verify=True)
-        return True
-    except Exception:
-        try:
-            _cast_playlist_text(chan, force_ticket=True, verify=True)
-            return True
-        except Exception:
-            return False
 
 # ---- Audio Vivid 过滤（ts-audio-filter.js 移植，字节长度不变） ----
 _CAST_CRC_TABLE = []
@@ -8307,6 +8314,7 @@ def _cast_seg_cache_put(url, body, ctype):
 class _CastHandler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     wbufsize = 0
+    timeout = 30
     def log_message(self, fmt, *args):
         pass
     def _send(self, code, body, ctype='text/plain; charset=utf-8'):
@@ -8324,10 +8332,8 @@ class _CastHandler(BaseHTTPRequestHandler):
     def _serve_seg(self, real):
         r = _cast_make_resolver()
         range_value = self.headers.get('Range')
-        # 同分片并发合并：第二个请求等第一个拉完直接吃缓存，不重复打官方
-        with _cast_lock:
-            lock = _cast_seg_locks.setdefault(real, threading.Lock())
-        with lock:
+        # 原版无同分片锁: 并发各拉各的, 拉完入缓存
+        if True:
             if not range_value and self.command == 'GET':
                 hit = _cast_seg_cache_get(real)
                 if hit:
@@ -8353,12 +8359,18 @@ class _CastHandler(BaseHTTPRequestHandler):
                 resp = urllib.request.urlopen(req, timeout=30)
             except urllib.error.HTTPError as e:
                 resp = e
+            except Exception:
+                self._send(502, 'upstream segment failed')
+                return
             committed = False
             try:
                 status = resp.status
-                passed = {k: v for k, v in resp.headers.items()
-                          if k.lower() in ('content-type', 'content-range',
-                                           'accept-ranges', 'content-length')}
+                passed = {}
+                for k, v in resp.headers.items():
+                    lk = k.lower()
+                    if lk in ('content-type', 'content-range',
+                              'accept-ranges', 'content-length'):
+                        passed[lk.title()] = v
                 ctype = passed.get('Content-Type') or 'video/mp2t'
                 self.send_response(status)
                 for k, v in passed.items():
@@ -8366,7 +8378,8 @@ class _CastHandler(BaseHTTPRequestHandler):
                 if 'Content-Length' not in passed:
                     self.send_header('Connection', 'close')
                     self.close_connection = True
-                self.send_header('Cache-Control', 'public, max-age=300')
+                self.send_header('Cache-Control',
+                                 'public, max-age=300' if status in (200, 206) else 'no-store')
                 self.end_headers()
                 committed = True
                 if self.command == 'HEAD':
@@ -8425,34 +8438,55 @@ class _CastHandler(BaseHTTPRequestHandler):
         committed = False
         try:
             parts = urllib.parse.urlsplit(self.path)
-            chan = parts.path.strip('/').replace('.m3u8', '')
-            if chan in _CAST_MAP.values():
-                if self.command == 'HEAD':
-                    self._send(200, '', 'application/vnd.apple.mpegurl')
+            if parts.path in ('/proxy.ts', '/proxy'):
+                token = proxy_ts_token(self.path)
+                if not token:
+                    self._send(400, 'missing proxy ts token')
                     return
-                body, _ = _cast_playlist_text(chan)
+                try:
+                    real = decode_proxy_ts_url(token)
+                except Exception:
+                    self._send(400, 'invalid proxy ts token')
+                    return
                 committed = True
-                self._send(200, body, 'application/vnd.apple.mpegurl')
+                self._serve_seg(real)
                 return
             if parts.path == '/seg':
                 q = urllib.parse.parse_qs(parts.query)
                 real = _cast_dec((q.get('u') or [''])[0])
-                if urllib.parse.urlsplit(real).path.lower().endswith('.m3u8'):
-                    if self.command == 'HEAD':
-                        self._send(200, '', 'application/vnd.apple.mpegurl')
-                        return
-                    r = _cast_make_resolver()
-                    headers = r.playback_headers_for_ts_url(real)
-                    status, ctype, text = fetch_playlist_http1(real, headers)
-                    if not 200 <= status < 300:
-                        self._send(status, text[:300])
-                        return
-                    committed = True
-                    self._send(200, _cast_rewrite_all(text, real),
-                               'application/vnd.apple.mpegurl')
-                    return
                 committed = True
                 self._serve_seg(real)
+                return
+            chan = parts.path.strip('/').replace('.m3u8', '')
+            if chan in _CAST_MAP.values() and parts.path == '/' + chan + '.m3u8':
+                if self.command == 'HEAD':
+                    self._send(200, '', 'application/vnd.apple.mpegurl')
+                    return
+                r = _cast_make_resolver()
+                # worker.py 冷却门: 冷却中且无可用旧票直接503不取票
+                if r.is_channel_in_cooldown(chan) and not _cast_has_ticket(r, chan):
+                    self._send(503, 'device channel cooling down')
+                    return
+                started = time.time()
+                try:
+                    body = r.fetch_channel_playlist(
+                        chan, self.headers.get('Host') or ('127.0.0.1:%d' % _CAST_PORT), 'http')
+                    if not body or '#EXTM3U' not in body:
+                        raise RuntimeError('no device playlist')
+                except Exception:
+                    # worker.py 失败记账, 不重复计数
+                    with r.state_cast_lock:
+                        r.state.cache.pop(chan, None)
+                        r.state.playlist_cache.pop(chan, None)
+                        prev = r.state.channel_failures.get(chan)
+                        if prev is None or prev[0] < started:
+                            count = prev[2] + 1 if prev else 1
+                            r.state.channel_failures[chan] = (
+                                time.time(), 'device request failed', count)
+                    self._send(503, 'device playback unavailable')
+                    return
+                committed = True
+                self._send(200, body, 'application/vnd.apple.mpegurl')
                 return
             self._send(404, 'not found')
         except (BrokenPipeError, ConnectionResetError):
@@ -8465,21 +8499,39 @@ class _CastHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
+def _cast_has_ticket(r, chan):
+    ttl = float(getattr(r.args, 'stale_while_refresh_ttl', 0.0) or 0.0)
+    now = time.time()
+    with r.state_cast_lock:
+        entry = r.state.cache.get(chan)
+        return bool(entry is not None
+                    and (entry.fresh(now) or entry.stale_usable(now, ttl))
+                    and not entry_missing_signed_playback_headers(entry))
+
 class _CastServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
 def _cast_start_server():
-    global _cast_server_started
+    global _cast_server_started, _CAST_PORT, server_port
     if _cast_server_started:
-        return
-    _cast_server_started = True
-    def run():
-        try:
-            _CastServer(('127.0.0.1', _CAST_PORT), _CastHandler).serve_forever()
-        except Exception:
-            pass
-    threading.Thread(target=run, daemon=True).start()
+        return _CAST_PORT
+    with _cast_lock:
+        if _cast_server_started:
+            return _CAST_PORT
+        last = None
+        for port in range(18979, 18990):
+            try:
+                srv = _CastServer(('127.0.0.1', port), _CastHandler)
+            except Exception as e:
+                last = e
+                continue
+            _CAST_PORT = port
+            server_port = port
+            _cast_server_started = True
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            return port
+        raise RuntimeError('cast port bind failed: %s' % last)
 
 try:
     from base.spider import Spider as _BaseSpider
@@ -8514,14 +8566,14 @@ class Spider(_BaseSpider):
         return '央卫浙现签'
 
     def homeContent(self, filter=False):
-        classes = [{'type_id': 'cctv', 'type_name': '央视频道11'},
+        classes = [{'type_id': 'cctv', 'type_name': '央视频道12'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
         return {'class': classes, 'list': _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
-        grp = {'cctv': '央视频道11', 'ws': '卫视频道',
+        grp = {'cctv': '央视频道12', 'ws': '卫视频道',
                 'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list()
                if grp is None or x['_grp'] == grp]
@@ -8543,10 +8595,10 @@ class Spider(_BaseSpider):
         sid = str(id)
         if sid.startswith('ysp:') and sid[4:] in _CAST_MAP:
             chan = _CAST_MAP[sid[4:]]
-            _cast_verify_entry(chan)
+            _cast_start_server()
+            _cast_make_resolver()
             return {'parse': 0, 'header': {},
-                    'url': 'http://127.0.0.1:%d/%s.m3u8?t=%d'
-                           % (_CAST_PORT, chan, int(time.time() * 1000))}
+                    'url': 'http://127.0.0.1:%d/%s.m3u8' % (_CAST_PORT, chan)}
         if sid.startswith('ysp:'):
             # 央视频直签（卫视8台等）：绕过 300 秒缓存强制新签，
             # 签空再签一次；不验活拉清单（同一地址只能拉一次）

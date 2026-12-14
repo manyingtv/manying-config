@@ -234,62 +234,62 @@ def _add(name, text):
     with _lock:
         _results.append((name, text))
 
-def _fetch(url, timeout=10):
-    req = urllib.request.Request(url, headers={'User-Agent':'qqlive','Referer':'https://live.cctv.cn/','Accept':'application/vnd.apple.mpegurl,application/json,*/*'})
+def _fetch(url, timeout=10, headers=None):
+    h=headers or {'User-Agent':'qqlive','Referer':'https://live.cctv.cn/','Accept':'application/vnd.apple.mpegurl,application/json,*/*'}
+    req = urllib.request.Request(url, headers=h)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status, r.read(), r.geturl()
 
+def _ecode(e):
+    return str(getattr(e,'code',type(e).__name__))
+
+_BROWSER_UA='Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1'
+
 def _run():
     global _done, _playurl
-    # 1 现签
     t0=time.time()
     try:
         data=_ysp_play_url('2024078201','600001859','fhd')
-        dt=time.time()-t0
         if int(data.get('iretcode',-1))==0 and data.get('playurl'):
             _playurl=data['playurl']
-            host=urllib.parse.urlparse(_playurl).hostname
-            _add('1现签','OK %.1fs %s'%(dt,host))
+            _add('1现签','200 %.1fs'%(time.time()-t0))
         else:
-            _add('1现签','FAIL %.1fs code=%s %s'%(dt,data.get('iretcode'),str(data.get('errinfo',''))[:40]))
+            _add('1现签','%s 现签'%data.get('iretcode'))
     except Exception as e:
-        _add('1现签','FAIL %.1fs %s %s'%(time.time()-t0,type(e).__name__,str(e)[:50]))
-    # 2 官方清单
+        _add('1现签','%s 现签'%_ecode(e))
     seg_url=''
-    if _playurl:
-        t0=time.time()
+    variants=[
+        ('2A清单',{'User-Agent':'qqlive','Referer':'https://live.cctv.cn/','Accept':'application/vnd.apple.mpegurl,application/json,*/*'}),
+        ('2B清单',{'User-Agent':_BROWSER_UA,'Referer':'https://live.cctv.cn/','Accept':'application/vnd.apple.mpegurl,application/json,*/*'}),
+        ('2C清单',{'User-Agent':'qqlive','Accept':'application/vnd.apple.mpegurl,application/json,*/*'}),
+    ]
+    for name,headers in variants:
+        if not _playurl:
+            _add(name,'0 无地址'); continue
         try:
-            st,raw,final=_fetch(_playurl)
+            st,raw,final=_fetch(_playurl,headers=headers)
             text=raw.decode('utf-8','ignore')
             lines=[l.strip() for l in text.splitlines() if l.strip()]
             segs=[l for l in lines if not l.startswith('#')]
-            if segs: seg_url=urllib.parse.urljoin(final,segs[0])
-            _add('2清单','%s %.1fs %d行 %d分片'%(st,time.time()-t0,len(lines),len(segs)))
+            if segs and not seg_url: seg_url=urllib.parse.urljoin(final,segs[0])
+            _add(name,'%s %d行'%(st,len(lines)))
         except Exception as e:
-            _add('2清单','FAIL %.1fs %s %s'%(time.time()-t0,type(e).__name__,str(e)[:50]))
-    else:
-        _add('2清单','跳过 无地址')
-    # 3 本地中转
-    _relay_start()
-    time.sleep(0.5)
-    t0=time.time()
+            _add(name,'%s 清单'%_ecode(e))
+    _relay_start(); time.sleep(0.5)
     try:
         st,raw,final=_fetch('http://127.0.0.1:18978/ysp/cctv1.m3u8',timeout=20)
-        text=raw.decode('utf-8','ignore')
-        segs=[l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith('#')]
-        _add('3中转','%s %.1fs %d分片 %s'%(st,time.time()-t0,len(segs),text[:30].replace(chr(10),' ')))
+        segs=[l.strip() for l in raw.decode('utf-8','ignore').splitlines() if l.strip() and not l.strip().startswith('#')]
+        _add('3中转','%s %d分片'%(st,len(segs)))
     except Exception as e:
-        _add('3中转','FAIL %.1fs %s %s'%(time.time()-t0,type(e).__name__,str(e)[:50]))
-    # 4 第一分片
+        _add('3中转','%s 中转'%_ecode(e))
     if seg_url:
-        t0=time.time()
         try:
             st,raw,final=_fetch(seg_url,timeout=15)
-            _add('4分片','%s %.1fs %d字节'%(st,time.time()-t0,len(raw)))
+            _add('4分片','%s %d字节'%(st,len(raw)))
         except Exception as e:
-            _add('4分片','FAIL %.1fs %s %s'%(time.time()-t0,type(e).__name__,str(e)[:50]))
+            _add('4分片','%s 分片'%_ecode(e))
     else:
-        _add('4分片','跳过 无分片')
+        _add('4分片','0 无分片')
     _done=True
 
 def _cards():
@@ -297,11 +297,11 @@ def _cards():
         items=list(_results)
     cards=[]
     if not items:
-        cards.append({'vod_id':'wait','vod_name':'探针测试中','vod_pic':'','vod_remarks':'等几秒刷新'})
+        cards.append({'vod_id':'wait','vod_name':'探针测试中','vod_pic':'','vod_remarks':'等刷新'})
     for i,(n,t) in enumerate(items):
         cards.append({'vod_id':'r%d'%i,'vod_name':n,'vod_pic':'','vod_remarks':t})
     if _done:
-        cards.append({'vod_id':'done','vod_name':'测完','vod_pic':'','vod_remarks':'截图发回'})
+        cards.append({'vod_id':'done','vod_name':'测完','vod_pic':'','vod_remarks':'完 截图'})
     return cards
 
 try:

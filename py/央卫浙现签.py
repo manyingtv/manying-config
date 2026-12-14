@@ -322,7 +322,7 @@ def _ysp_resolve(cid):
     for row in _ysp_CHANNELS:
         if row[0] == cid:
             defn = row[4] if len(row) > 4 and row[4] else 'fhd'
-            for _ in range(3):
+            for _ in range(1):
                 try:
                     data = _ysp_play_url(row[2], row[3], defn)
                 except Exception:

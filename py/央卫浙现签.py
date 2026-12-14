@@ -310,7 +310,7 @@ def _ysp_play_url(channel_id, live_pid, defn='fhd'):
     }
     url = 'https://bkliveinfo.ysp.cctv.cn/?' + urllib.parse.urlencode(q)
     req = urllib.request.Request(url, headers={'User-Agent':'qqlive','Accept':'application/json'})
-    with urllib.request.urlopen(req, timeout=12) as r:
+    with urllib.request.urlopen(req, timeout=6) as r:
         data = json.loads(r.read().decode())
     return data
 
@@ -318,107 +318,54 @@ def _ysp_play_url(channel_id, live_pid, defn='fhd'):
 _ysp_CHANNELS = [('cctv1', 'CCTV1综合', '2024078201', '600001859', ''), ('cctv2', 'CCTV2财经', '2024075401', '600001800', ''), ('cctv3', 'CCTV3综艺', '2024068501', '600001801', ''), ('cctv4', 'CCTV4中文国际', '2029797101', '600001814', ''), ('cctv5', 'CCTV5体育', '2024078401', '600001818', ''), ('cctv5p', 'CCTV5+体育赛事', '2024078001', '600001817', ''), ('cctv6', 'CCTV6电影', '2013693901', '600108442', ''), ('cctv7', 'CCTV7国防军事', '2024072001', '600004092', ''), ('cctv8', 'CCTV8电视剧', '2029793001', '600001803', ''), ('cctv9', 'CCTV9纪录', '2024078601', '600004078', ''), ('cctv10', 'CCTV10科教', '2024078701', '600001805', ''), ('cctv11', 'CCTV11戏曲', '2027248701', '600001806', ''), ('cctv12', 'CCTV12社会与法', '2027248801', '600001807', ''), ('cctv13', 'CCTV13新闻', '2029797201', '600001811', ''), ('cctv14', 'CCTV14少儿', '2027248901', '600001809', ''), ('cctv15', 'CCTV15音乐', '2027249001', '600001815', ''), ('cctv16', 'CCTV16奥林匹克', '2027249101', '600098637', ''), ('cctv164k', 'CCTV16 4K', '2027249301', '600099502', ''), ('cctv17', 'CCTV17农业农村', '2027249401', '600001810', ''), ('cctv4k', 'CCTV4K超高清', '2029810301', '600002264', ''), ('cctv8k', 'CCTV8K超高清', '2026774101', '600156816', ''), ('cgtn', 'CGTN', '2024181701', '600014550', ''), ('cgtnfy', 'CGTN法语', '2024181801', '600084704', ''), ('cgtney', 'CGTN俄语', '2024181901', '600084758', ''), ('cgtnalby', 'CGTN阿拉伯语', '2024182001', '600084782', ''), ('cgtnxby', 'CGTN西班牙语', '2024182101', '600084744', ''), ('cgtnwyjl', 'CGTN纪录', '2024182301', '600084781', ''), ('cctvfyjc', 'CCTV风云剧场', '2025637103', '600099658', 'shd'), ('cctvdyjc', 'CCTV第一剧场', '2026874203', '600099655', 'shd'), ('cctvhjjc', 'CCTV怀旧剧场', '2026874303', '600099620', 'shd'), ('bjws', '北京卫视', '2024052703', '600002309', ''), ('jsws', '江苏卫视', '2024171103', '600002521', ''), ('dfws', '东方卫视', '2024054503', '600002483', ''), ('zjws', '浙江卫视', '2024054703', '600002520', ''), ('hnws', '湖南卫视', '2024054803', '600002475', ''), ('hbws', '湖北卫视', '2024171203', '600002508', ''), ('gdws', '广东卫视', '2024060903', '600002485', ''), ('gxws', '广西卫视', '2024060703', '600002509', ''), ('hljws', '黑龙江卫视', '2029797003', '600002498', ''), ('hnws2', '海南卫视', '2024055603', '600002506', ''), ('cqws', '重庆卫视', '2024061103', '600002531', ''), ('szws', '深圳卫视', '2024061303', '600002481', ''), ('scws', '四川卫视', '2024061403', '600002516', ''), ('henanws', '河南卫视', '2029797303', '600002525', ''), ('fjdnhz', '东南卫视', '2024061503', '600002484', ''), ('gzhws', '贵州卫视', '2024061603', '600002490', ''), ('jxws', '江西卫视', '2024061703', '600002503', ''), ('lnws', '辽宁卫视', '2024171303', '600002505', ''), ('ahws', '安徽卫视', '2024171403', '600002532', ''), ('hbws2', '河北卫视', '2024171503', '600002493', ''), ('sdws', '山东卫视', '2029787903', '600002513', ''), ('tjws', '天津卫视', '2019927003', '600152137', ''), ('jlws', '吉林卫视', '2025561503', '600190405', ''), ('shanxiws', '陕西卫视', '2029795103', '600190400', ''), ('nxws', '宁夏卫视', '2025608503', '600190737', ''), ('nmgws', '内蒙古卫视', '2025561203', '600190401', ''), ('ynws', '云南卫视', '2025561303', '600190402', ''), ('shanxiws2', '山西卫视', '2025560803', '600190407', ''), ('qhws', '青海卫视', '2025559103', '600190406', ''), ('xzws', '西藏卫视', '2025558003', '600190403', ''), ('cetv1', 'CETV1', '2022823801', '600171827', ''), ('gxpd', '国学频道', '2029360403', '600213139', ''), ('xjws', '新疆卫视', '2019927403', '600152138', '')]
 
 
+def _ysp_manifest_ok(url):
+    try:
+        req = urllib.request.Request(url, headers={
+            'User-Agent': 'qqlive', 'Referer': 'https://live.cctv.cn/',
+            'Accept': 'application/vnd.apple.mpegurl,application/json,*/*'})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return r.read(64).lstrip().startswith(b'#EXTM3U')
+    except Exception:
+        return False
+
+
 def _ysp_resolve(cid):
     for row in _ysp_CHANNELS:
         if row[0] == cid:
             defn = row[4] if len(row) > 4 and row[4] else 'fhd'
-            for _ in range(1):
-                try:
-                    data = _ysp_play_url(row[2], row[3], defn)
-                except Exception:
-                    continue
-                if int(data.get('iretcode', -1)) == 0 and data.get('playurl'):
-                    return data['playurl']
-            return ''
+            try:
+                data = _ysp_play_url(row[2], row[3], defn)
+            except Exception:
+                return ''
+            if int(data.get('iretcode', -1)) != 0 or not data.get('playurl'):
+                return ''
+            urls = [data['playurl']]
+            for item in data.get('backurl_list') or []:
+                u = item if isinstance(item, str) else (
+                    item.get('url') or item.get('playurl') if isinstance(item, dict) else '')
+                if u and u not in urls:
+                    urls.append(u)
+            if len(urls) == 1:
+                return urls[0]
+            import threading
+            done = []
+            lock = threading.Lock()
+            def check(u):
+                if _ysp_manifest_ok(u):
+                    with lock:
+                        done.append(u)
+            threads = [threading.Thread(target=check, args=(u,), daemon=True)
+                       for u in urls]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join(3)
+                if done:
+                    break
+            return done[0] if done else urls[0]
     return ''
 
 
-
-# ---- 央视频本地服务：预签缓存 + 302，点台不等现签 ----
-import threading as _ysp_threading
-from http.server import BaseHTTPRequestHandler as _YspHandler
-from http.server import ThreadingHTTPServer as _YspServer
-
-_YSP_PORT = 18978
-_YSP_CACHE_TTL = 900          # 签名地址缓存15分钟，期内不重签
-_YSP_PRESIGN_GAP = 3          # 预签间隔3秒，克制限频
-_ysp_cache = {}               # cid -> (url, expire_ts)
-_ysp_cache_lock = _ysp_threading.Lock()
-_ysp_signing = set()
-_ysp_server_started = False
-
-
-def _ysp_cached(cid):
-    with _ysp_cache_lock:
-        item = _ysp_cache.get(cid)
-    if item and item[1] > time.time():
-        return item[0]
-    return ''
-
-
-def _ysp_sign_and_cache(cid):
-    url = _ysp_cached(cid)
-    if url:
-        return url
-    with _ysp_cache_lock:
-        if cid in _ysp_signing:
-            return ''
-        _ysp_signing.add(cid)
-    try:
-        url = _ysp_resolve(cid)   # 只签一次，失败不重试
-        if url:
-            with _ysp_cache_lock:
-                _ysp_cache[cid] = (url, time.time() + _YSP_CACHE_TTL)
-        return url
-    finally:
-        with _ysp_cache_lock:
-            _ysp_signing.discard(cid)
-
-
-def _ysp_presign_loop():
-    while True:
-        for row in _ysp_CHANNELS:      # 央视+卫视共63台一轮
-            if not _ysp_cached(row[0]):
-                try:
-                    _ysp_sign_and_cache(row[0])
-                except Exception:
-                    pass
-                time.sleep(_YSP_PRESIGN_GAP)
-        time.sleep(60)
-
-
-class _YspReqHandler(_YspHandler):
-    def log_message(self, *args):
-        pass
-
-    def do_GET(self):
-        m = re.match(r'^/ysp/([A-Za-z0-9_]+)', self.path)
-        if not m:
-            self.send_response(404)
-            self.end_headers()
-            return
-        cid = m.group(1)
-        url = _ysp_cached(cid) or _ysp_sign_and_cache(cid)
-        if not url:
-            self.send_response(502)
-            self.end_headers()
-            return
-        self.send_response(302)
-        self.send_header('Location', url)
-        self.end_headers()
-
-
-def _ysp_start_service():
-    global _ysp_server_started
-    if _ysp_server_started:
-        return
-    _ysp_server_started = True
-    try:
-        srv = _YspServer(('127.0.0.1', _YSP_PORT), _YspReqHandler)
-    except Exception:
-        return
-    _ysp_threading.Thread(target=srv.serve_forever, daemon=True).start()
-    _ysp_threading.Thread(target=_ysp_presign_loop, daemon=True).start()
 
 
 def _zj_resolve(cid):
@@ -5883,7 +5830,7 @@ except Exception:
 
 class Spider(_BaseSpider):
     def init(self, extend=''):
-        _ysp_start_service()
+        pass
 
     def getName(self):
         return '央卫浙现签'
@@ -5946,9 +5893,7 @@ class Spider(_BaseSpider):
                         return {'parse': 0, 'url': url or '', 'header': h}
                 return {'parse': 0, 'url': '', 'header': {}}
             id = local
-        _ysp_start_service()
-        return {'parse': 0,
-                'url': 'http://127.0.0.1:%d/ysp/%s.m3u8' % (_YSP_PORT, id),
+        return {'parse': 0, 'url': _ysp_resolve(id),
                 'header': {'User-Agent': 'qqlive',
                            'Referer': 'https://live.cctv.cn/'}}
 

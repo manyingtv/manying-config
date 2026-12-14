@@ -340,11 +340,11 @@ _ysp_lock = threading.Lock()
 _ysp_CACHE_TTL = 300
 
 
-def _ysp_resolve(cid):
+def _ysp_resolve(cid, force=False):
     now = time.time()
     with _ysp_lock:
         hit = _ysp_cache.get(cid)
-        if hit and now - hit[1] < _ysp_CACHE_TTL:
+        if not force and hit and now - hit[1] < _ysp_CACHE_TTL:
             return hit[0]
         ev = _ysp_inflight.get(cid)
         if ev is None:
@@ -359,7 +359,7 @@ def _ysp_resolve(cid):
             hit = _ysp_cache.get(cid)
             if hit and time.time() - hit[1] < _ysp_CACHE_TTL:
                 return hit[0]
-        return ''
+        return '' if not force else _ysp_resolve(cid, force=True)
     try:
         url = _ysp_sign_once(cid)
         if url:
@@ -5365,28 +5365,28 @@ _tdmCHANNELS = [
 ]
 
 _ipandaCHANNELS = [
-    ('ipanda-chengdu', '成都基地 24小时', '央视频道9', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
-    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道9', 'fix|xiongmao01'),
-    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道9', 'fix|xiongmao02'),
-    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道9', 'fix|xiongmao03'),
-    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道9', 'fix|xiongmao04'),
-    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道9', 'fix|xiongmao05'),
-    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道9', 'fix|xiongmao06'),
-    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道9', 'fix|xiongmao07'),
-    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道9', 'fix|xiongmao08'),
-    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道9', 'fix|xiongmao09'),
-    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道9', 'fix|xiongmao10'),
-    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道9', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
-    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道9', 'fix|xiongmao11'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道9', 'fix|xiongmao12'),
-    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道9', 'fix|xiongmao13'),
-    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道9', 'fix|xiongmao14'),
-    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道9', 'fix|xiongmao15'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道9', 'fix|xiongmao16'),
-    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道9', 'fix|xiongmao18'),
-    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道9', 'fix|xiongmao20'),
-    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道9', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
-    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道9', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
+    ('ipanda-chengdu', '成都基地 24小时', '央视频道10', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
+    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道10', 'fix|xiongmao01'),
+    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道10', 'fix|xiongmao02'),
+    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道10', 'fix|xiongmao03'),
+    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道10', 'fix|xiongmao04'),
+    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道10', 'fix|xiongmao05'),
+    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道10', 'fix|xiongmao06'),
+    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道10', 'fix|xiongmao07'),
+    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道10', 'fix|xiongmao08'),
+    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道10', 'fix|xiongmao09'),
+    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道10', 'fix|xiongmao10'),
+    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道10', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
+    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道10', 'fix|xiongmao11'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道10', 'fix|xiongmao12'),
+    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道10', 'fix|xiongmao13'),
+    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道10', 'fix|xiongmao14'),
+    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道10', 'fix|xiongmao15'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道10', 'fix|xiongmao16'),
+    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道10', 'fix|xiongmao18'),
+    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道10', 'fix|xiongmao20'),
+    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道10', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
+    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道10', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
 ]
 
 _mgtvCHANNELS = [
@@ -5799,7 +5799,7 @@ _XQ_LOCAL_IN_PROVINCIAL = {
 
 def _xq_group(key, name, grp):
     if key == 'ipanda':
-        return '央视频道9'
+        return '央视频道10'
     if '卫视' in name:
         return '卫视频道'
     if key in _XQ_PROVINCIAL:
@@ -5816,7 +5816,7 @@ def _all_list():
         # 卫视8台无本省线，还回来走央视频直签；其余卫视本省线优先去重
         if '卫视' in r[1] and r[0] not in _YSP_WS_BACK:
             continue
-        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道9'
+        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道10'
         lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1], 'vod_pic': '',
                     'vod_remarks': grp + '现签', '_grp': grp})
     for r in _zj_CHANNELS:
@@ -8085,19 +8085,32 @@ _CAST_MAP = {'cctv1': 'cctv1', 'cctv2': 'cctv2', 'cctv3': 'cctv3',
              'cgtnfy': 'cgtnfr', 'cgtney': 'cgtnru', 'cgtnalby': 'cgtnar',
              'cgtnxby': 'cgtnes', 'cgtnwyjl': 'cgtndoc'}
 
-def _cast_playlist_text(chan):
+def _cast_playlist_text(chan, force_ticket=False, verify=False):
     # 清单刷新：2 秒内同台只拉一次官方（播放器几秒一刷，不重复打官方）；
-    # 拉失败回退 20 秒内旧清单；401/403/404 = 票过期，强制换票只重试一次。
+    # 拉失败回退 20 秒内旧清单。verify=进播放验活：不吃 2 秒/20 秒旧清单，
+    # 实拉一次，失败（任何状态码/超时/非清单）自动换票重试一次。
+    # force_ticket=直接换新票再拉（重进失败时旧票可能已死但未过期，
+    # 原来只有 401/403/404 才换票，票缓存 600 秒内重进一直拿死票）。
     with _cast_lock:
         lock = _cast_playlist_locks.setdefault(chan, threading.Lock())
     with lock:
         now = time.time()
         with _cast_lock:
             hit = _cast_playlist_cache.get(chan)
-        if hit and now - hit[1] < 2.0:
+        if not verify and not force_ticket and hit and now - hit[1] < 2.0:
             return hit[0], 200
         r = _cast_make_resolver()
-        entry = r.ensure_channel(chan)
+        with r.state_cast_lock:
+            r.state.channel_last_access[chan] = now
+        if force_ticket:
+            with r.state_cast_lock:
+                r.state.cache.pop(chan, None)
+                r.state.playlist_cache.pop(chan, None)
+            with _cast_lock:
+                _cast_playlist_cache.pop(chan, None)
+                hit = None
+            r.clear_channel_cooldown(chan)
+        entry = r.ensure_channel(chan, force=force_ticket)
         last_err = None
         for attempt in range(2):
             headers = cctv_playback_headers_for_entry(entry)
@@ -8110,18 +8123,40 @@ def _cast_playlist_text(chan):
                 with _cast_lock:
                     _cast_playlist_cache[chan] = (body, time.time(), entry.final_url)
                 r.clear_channel_cooldown(chan)
+                with r.state_cast_lock:
+                    r.state.channel_last_access[chan] = time.time()
                 return body, status
-            if status in (401, 403, 404) and attempt == 0:
+            if attempt == 0 and (verify or force_ticket
+                                 or status in (401, 403, 404, 410)):
+                # 换票重试一次：清票缓存+清单缓存+冷却，配额名额保留本台
                 with r.state_cast_lock:
                     r.state.cache.pop(chan, None)
                     r.state.playlist_cache.pop(chan, None)
+                with _cast_lock:
+                    _cast_playlist_cache.pop(chan, None)
+                r.clear_channel_cooldown(chan)
                 entry = r.ensure_channel(chan, force=True)
                 continue
             last_err = YsptpError('清单 HTTP %s' % status)
             break
-        if hit and time.time() - hit[1] < 20.0:
+        if not verify and hit and time.time() - hit[1] < 20.0:
             return hit[0], 200
         raise last_err or YsptpError('清单失败')
+
+
+def _cast_verify_entry(chan):
+    # 进播放前验活：实拉清单一次（不吃旧缓存）；失败已在内部换票重试一次。
+    # 验活本身失败不挡播放，播放器再拉时还会走一遍换票逻辑。
+    _cast_start_server()
+    try:
+        _cast_playlist_text(chan, verify=True)
+        return True
+    except Exception:
+        try:
+            _cast_playlist_text(chan, force_ticket=True, verify=True)
+            return True
+        except Exception:
+            return False
 
 # ---- Audio Vivid 过滤（ts-audio-filter.js 移植，字节长度不变） ----
 _CAST_CRC_TABLE = []
@@ -8511,6 +8546,23 @@ def _diag_cards():
     ]
 
 
+def _direct_verify(url, header):
+    # 只验 m3u8 清单：Range 拉头 2KB，200/206 且含 #EXTM3U 算活。
+    # 非 m3u8（flv 等）不验，避免误杀。
+    if not url or '.m3u8' not in url.split('?')[0].lower():
+        return True
+    try:
+        h = dict(header or {})
+        h['Range'] = 'bytes=0-2047'
+        req = urllib.request.Request(url, headers=h)
+        with urllib.request.urlopen(req, timeout=6) as r:
+            if r.status not in (200, 206):
+                return False
+            return b'#EXTM3U' in r.read(2048)
+    except Exception:
+        return False
+
+
 class Spider(_BaseSpider):
     def init(self, extend=''):
         _cast_start_server()
@@ -8521,7 +8573,7 @@ class Spider(_BaseSpider):
         return '央卫浙现签'
 
     def homeContent(self, filter=False):
-        classes = [{'type_id': 'cctv', 'type_name': '央视频道9'},
+        classes = [{'type_id': 'cctv', 'type_name': '央视频道10'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
@@ -8529,7 +8581,7 @@ class Spider(_BaseSpider):
         return {'class': classes, 'list': _diag_cards() + _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
-        grp = {'cctv': '央视频道9', 'ws': '卫视频道',
+        grp = {'cctv': '央视频道10', 'ws': '卫视频道',
                 'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list()
                if grp is None or x['_grp'] == grp]
@@ -8539,8 +8591,17 @@ class Spider(_BaseSpider):
 
     def detailContent(self, ids):
         cid = ids[0] if ids else ''
-        if isinstance(cid, str) and cid.startswith('ysp:'):
-            _ysp_prefetch(cid.split(':', 1)[1])
+        if isinstance(cid, str) and cid.startswith('ysp:') \
+                and cid[4:] in _CAST_MAP:
+            # 投屏台：后台暖票（注册/取票），进播放时验活即可秒出
+            _cast_start_server()
+            chan = _CAST_MAP[cid[4:]]
+            def _warm(chan=chan):
+                try:
+                    _cast_make_resolver().ensure_channel(chan)
+                except Exception:
+                    pass
+            threading.Thread(target=_warm, daemon=True).start()
         name = cid
         for x in _all_list():
             if x['vod_id'] == cid:
@@ -8552,10 +8613,24 @@ class Spider(_BaseSpider):
     def playerContent(self, flag, id, vipFlags=None):
         sid = str(id)
         if sid.startswith('ysp:') and sid[4:] in _CAST_MAP:
-            _cast_start_server()
+            chan = _CAST_MAP[sid[4:]]
+            _cast_verify_entry(chan)
             return {'parse': 0, 'header': {},
-                    'url': 'http://127.0.0.1:%d/%s.m3u8' % (_CAST_PORT, _CAST_MAP[sid[4:]])}
+                    'url': 'http://127.0.0.1:%d/%s.m3u8?t=%d'
+                           % (_CAST_PORT, chan, int(time.time() * 1000))}
+        if sid.startswith('ysp:'):
+            # 央视频直签（卫视8台等）：绕过 300 秒缓存强制新签，
+            # 签空再签一次；不验活拉清单（同一地址只能拉一次）
+            url = _ysp_resolve(sid[4:], force=True) or _ysp_resolve(sid[4:], force=True)
+            return {'parse': 0, 'url': url,
+                    'header': {'User-Agent': 'qqlive',
+                               'Referer': 'https://live.cctv.cn/'}}
         url, header = _relay_resolve(sid)
+        if not url or not _direct_verify(url, header):
+            # 签空或清单验活失败：重新现签一次（新 auth_key/新地址）
+            url2, header2 = _relay_resolve(sid)
+            if url2:
+                url, header = url2, header2
         return {'parse': 0, 'url': url, 'header': header}
 
     def searchContent(self, key, quick=False, pg=1):

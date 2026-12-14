@@ -245,36 +245,41 @@ def _ecode(e):
 
 _BROWSER_UA='Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1'
 
+def _host_head(url):
+    try:
+        return (urllib.parse.urlparse(url).hostname or '?').split('.')[0]
+    except Exception:
+        return '?'
+
 def _run():
     global _done, _playurl
-    t0=time.time()
+    t0=time.time(); urls=[]
     try:
         data=_ysp_play_url('2024078201','600001859','fhd')
         if int(data.get('iretcode',-1))==0 and data.get('playurl'):
-            _playurl=data['playurl']
-            _add('1现签','200 %.1fs'%(time.time()-t0))
+            _playurl=data['playurl']; urls=[('主',_playurl)]
+            backs=data.get('backurl_list') or data.get('backurlList') or data.get('backurl') or []
+            if isinstance(backs,str): backs=backs.replace(';',',').split(',')
+            for i,b in enumerate(backs,1):
+                u=b if isinstance(b,str) else (b.get('url') or b.get('playurl') or '')
+                if u and u not in [x[1] for x in urls]: urls.append(('备%d'%i,u))
+            _add('1现签','200 %.1fs 共%d线'%(time.time()-t0,len(urls)))
         else:
             _add('1现签','%s 现签'%data.get('iretcode'))
     except Exception as e:
         _add('1现签','%s 现签'%_ecode(e))
     seg_url=''
-    variants=[
-        ('2A清单',{'User-Agent':'qqlive','Referer':'https://live.cctv.cn/','Accept':'application/vnd.apple.mpegurl,application/json,*/*'}),
-        ('2B清单',{'User-Agent':_BROWSER_UA,'Referer':'https://live.cctv.cn/','Accept':'application/vnd.apple.mpegurl,application/json,*/*'}),
-        ('2C清单',{'User-Agent':'qqlive','Accept':'application/vnd.apple.mpegurl,application/json,*/*'}),
-    ]
-    for name,headers in variants:
-        if not _playurl:
-            _add(name,'0 无地址'); continue
+    for label,url in urls:
+        name='%s %s'%(label,_host_head(url))
         try:
-            st,raw,final=_fetch(_playurl,headers=headers)
+            st,raw,final=_fetch(url)
             text=raw.decode('utf-8','ignore')
             lines=[l.strip() for l in text.splitlines() if l.strip()]
             segs=[l for l in lines if not l.startswith('#')]
             if segs and not seg_url: seg_url=urllib.parse.urljoin(final,segs[0])
-            _add(name,'%s %d行'%(st,len(lines)))
+            _add(name,'%s %s %d行'%(st,label,len(lines)))
         except Exception as e:
-            _add(name,'%s 清单'%_ecode(e))
+            _add(name,'%s %s'%(_ecode(e),label))
     _relay_start(); time.sleep(0.5)
     try:
         st,raw,final=_fetch('http://127.0.0.1:18978/ysp/cctv1.m3u8',timeout=20)

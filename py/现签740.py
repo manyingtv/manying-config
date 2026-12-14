@@ -5365,28 +5365,28 @@ _tdmCHANNELS = [
 ]
 
 _ipandaCHANNELS = [
-    ('ipanda-chengdu', '成都基地 24小时', '央视频道15', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
-    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道15', 'fix|xiongmao01'),
-    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道15', 'fix|xiongmao02'),
-    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道15', 'fix|xiongmao03'),
-    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道15', 'fix|xiongmao04'),
-    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道15', 'fix|xiongmao05'),
-    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道15', 'fix|xiongmao06'),
-    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道15', 'fix|xiongmao07'),
-    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道15', 'fix|xiongmao08'),
-    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道15', 'fix|xiongmao09'),
-    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道15', 'fix|xiongmao10'),
-    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道15', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
-    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道15', 'fix|xiongmao11'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道15', 'fix|xiongmao12'),
-    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道15', 'fix|xiongmao13'),
-    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道15', 'fix|xiongmao14'),
-    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道15', 'fix|xiongmao15'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道15', 'fix|xiongmao16'),
-    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道15', 'fix|xiongmao18'),
-    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道15', 'fix|xiongmao20'),
-    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道15', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
-    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道15', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
+    ('ipanda-chengdu', '成都基地 24小时', '央视频道16', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
+    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道16', 'fix|xiongmao01'),
+    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道16', 'fix|xiongmao02'),
+    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道16', 'fix|xiongmao03'),
+    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道16', 'fix|xiongmao04'),
+    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道16', 'fix|xiongmao05'),
+    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道16', 'fix|xiongmao06'),
+    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道16', 'fix|xiongmao07'),
+    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道16', 'fix|xiongmao08'),
+    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道16', 'fix|xiongmao09'),
+    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道16', 'fix|xiongmao10'),
+    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道16', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
+    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道16', 'fix|xiongmao11'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道16', 'fix|xiongmao12'),
+    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道16', 'fix|xiongmao13'),
+    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道16', 'fix|xiongmao14'),
+    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道16', 'fix|xiongmao15'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道16', 'fix|xiongmao16'),
+    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道16', 'fix|xiongmao18'),
+    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道16', 'fix|xiongmao20'),
+    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道16', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
+    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道16', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
 ]
 
 _mgtvCHANNELS = [
@@ -5799,7 +5799,7 @@ _XQ_LOCAL_IN_PROVINCIAL = {
 
 def _xq_group(key, name, grp):
     if key == 'ipanda':
-        return '央视频道15'
+        return '央视频道16'
     if '卫视' in name:
         return '卫视频道'
     if key in _XQ_PROVINCIAL:
@@ -5816,7 +5816,7 @@ def _all_list():
         # 卫视8台无本省线，还回来走央视频直签；其余卫视本省线优先去重
         if '卫视' in r[1] and r[0] not in _YSP_WS_BACK:
             continue
-        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道15'
+        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道16'
         lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1], 'vod_pic': '',
                     'vod_remarks': grp + '现签', '_grp': grp})
     for r in _zj_CHANNELS:
@@ -8557,10 +8557,6 @@ class _CastHandler(BaseHTTPRequestHandler):
                     self._send(200, '', 'application/vnd.apple.mpegurl')
                     return
                 r = _cast_make_resolver()
-                # worker.py 冷却门: 冷却中且无可用旧票直接503不取票
-                if r.is_channel_in_cooldown(chan) and not _cast_has_ticket(r, chan):
-                    self._send(503, 'device channel cooling down')
-                    return
                 started = time.time()
                 try:
                     body = r.fetch_channel_playlist(
@@ -8592,15 +8588,6 @@ class _CastHandler(BaseHTTPRequestHandler):
                     self._send(502, 'relay fail: %s' % e)
                 except Exception:
                     pass
-
-def _cast_has_ticket(r, chan):
-    ttl = float(getattr(r.args, 'stale_while_refresh_ttl', 0.0) or 0.0)
-    now = time.time()
-    with r.state_cast_lock:
-        entry = r.state.cache.get(chan)
-        return bool(entry is not None
-                    and (entry.fresh(now) or entry.stale_usable(now, ttl))
-                    and not entry_missing_signed_playback_headers(entry))
 
 class _CastServer(ThreadingHTTPServer):
     daemon_threads = True
@@ -8652,194 +8639,6 @@ def _direct_verify(url, header):
         return False
 
 
-# ---- 首页诊断卡：CCTV1 清单/第一分片/音轨（只测一次，后台跑） ----
-_diag_lock = threading.Lock()
-_diag_started = False
-_diag_remarks = {'playlist': '测中', 'segment': '测中', 'audio': '测中'}
-
-
-def _diag_set(key, value):
-    with _diag_lock:
-        _diag_remarks[key] = str(value)[:80]
-
-
-def _diag_fetch(url, timeout=20, range_bytes=0):
-    headers = {'User-Agent': 'Mozilla/5.0', 'Accept-Encoding': 'identity'}
-    if range_bytes:
-        headers['Range'] = 'bytes=0-%d' % (range_bytes - 1)
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            body = r.read(range_bytes if range_bytes else 2 * 1024 * 1024)
-            return r.status, {k.lower(): v for k, v in r.headers.items()}, body
-    except urllib.error.HTTPError as e:
-        try:
-            body = e.read(65536)
-        except Exception:
-            body = b''
-        return e.code, {k.lower(): v for k, v in e.headers.items()}, body
-
-
-def _diag_playlist_audio(text):
-    found = []
-    for codec in re.findall(r'CODECS="([^"]+)"', text or ''):
-        low = codec.lower()
-        for mark, name in (('mp4a', 'AAC'), ('ac-3', 'AC3'),
-                           ('ec-3', 'EAC3'), ('av3a', 'AudioVivid'),
-                           ('opus', 'Opus'), ('mp3', 'MP3')):
-            if mark in low and name not in found:
-                found.append(name)
-    for line in (text or '').splitlines():
-        if '#EXT-X-MEDIA' in line and 'TYPE=AUDIO' in line:
-            m = re.search(r'NAME="([^"]+)"', line)
-            if m and m.group(1) not in found:
-                found.append(m.group(1))
-    return '/'.join(found)
-
-
-def _diag_ts_audio(data):
-    if not data or len(data) < 188:
-        return ''
-    off0 = -1
-    for i in range(min(len(data) - 188, 564)):
-        if data[i] == 0x47 and data[i + 188] == 0x47:
-            off0 = i
-            break
-    if off0 < 0:
-        return ''
-    names = {0x03: 'MP3', 0x04: 'MP3', 0x0f: 'AAC', 0x11: 'AAC-LATM',
-             0x81: 'AC3', 0x87: 'EAC3', 0xd5: 'AudioVivid'}
-    pmt_pids = set()
-    found = []
-
-    def section(off, table_id):
-        if not data[off + 1] & 0x40:
-            return None
-        afc = (data[off + 3] >> 4) & 3
-        if not afc & 1:
-            return None
-        i = off + 4
-        if afc & 2:
-            i += 1 + data[i]
-        if i >= off + 188:
-            return None
-        start = i + 1 + data[i]
-        if start + 12 > off + 188 or data[start] != table_id:
-            return None
-        end = start + 3 + (((data[start + 1] & 0x0f) << 8) | data[start + 2])
-        if end > off + 188 or end - start < 16:
-            return None
-        return start, end
-
-    for off in range(off0, len(data) - 187, 188):
-        if data[off] != 0x47:
-            continue
-        pid = ((data[off + 1] & 0x1f) << 8) | data[off + 2]
-        if pid == 0:
-            rng = section(off, 0x00)
-            if rng:
-                start, end = rng
-                for i in range(start + 8, end - 4, 4):
-                    if (data[i] << 8) | data[i + 1]:
-                        pmt_pids.add(((data[i + 2] & 0x1f) << 8) | data[i + 3])
-            continue
-        if pid not in pmt_pids:
-            continue
-        rng = section(off, 0x02)
-        if not rng:
-            continue
-        start, end = rng
-        i = start + 12 + (((data[start + 10] & 0x0f) << 8) | data[start + 11])
-        while i + 5 <= end - 4:
-            stream_type = data[i]
-            ln = 5 + (((data[i + 3] & 0x0f) << 8) | data[i + 4])
-            if i + ln > end - 4:
-                break
-            desc = bytes(data[i + 5:i + ln])
-            name = names.get(stream_type, '')
-            if b'av3a' in desc:
-                name = 'AudioVivid'
-            elif b'AC-3' in desc:
-                name = 'AC3'
-            elif b'EAC3' in desc or b'EC-3' in desc:
-                name = 'EAC3'
-            if name and name not in found:
-                found.append(name)
-            i += ln
-        if found:
-            break
-    return '/'.join(found)
-
-
-def _diag_run():
-    try:
-        port = _cast_start_server()
-        _cast_make_resolver()
-        playlist_url = 'http://127.0.0.1:%d/cctv1.m3u8' % port
-        status, _headers, body = _diag_fetch(playlist_url, timeout=35)
-        text = body.decode('utf-8', 'ignore')
-        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-        _diag_set('playlist', '%s %d行' % (status, len(lines)))
-        if status != 200 or '#EXTM3U' not in text:
-            raise RuntimeError('清单%s' % status)
-        audio_hint = _diag_playlist_audio(text)
-        entries = [ln for ln in lines if not ln.startswith('#')]
-        if not entries:
-            raise RuntimeError('清单无分片')
-        seg_url = urllib.parse.urljoin(playlist_url, entries[0])
-        if urllib.parse.urlsplit(seg_url).path.lower().endswith('.m3u8'):
-            sub_status, _h, sub_body = _diag_fetch(seg_url, timeout=20)
-            sub_text = sub_body.decode('utf-8', 'ignore')
-            sub_lines = [ln.strip() for ln in sub_text.splitlines() if ln.strip()]
-            _diag_set('playlist', '%s 主%d行 子%d行' %
-                      (sub_status, len(lines), len(sub_lines)))
-            if sub_status != 200 or '#EXTM3U' not in sub_text:
-                raise RuntimeError('子清单%s' % sub_status)
-            audio_hint = audio_hint or _diag_playlist_audio(sub_text)
-            sub_entries = [ln for ln in sub_lines if not ln.startswith('#')]
-            if not sub_entries:
-                raise RuntimeError('子清单无分片')
-            seg_url = urllib.parse.urljoin(seg_url, sub_entries[0])
-        seg_status, seg_headers, seg_body = _diag_fetch(
-            seg_url, timeout=20, range_bytes=512 * 1024)
-        total = len(seg_body)
-        m = re.search(r'/(\d+)\s*$', seg_headers.get('content-range', ''))
-        if m:
-            total = int(m.group(1))
-        elif seg_headers.get('content-length', '').isdigit():
-            total = int(seg_headers['content-length'])
-        head = seg_body[:8].hex().upper() if seg_body else '无数据'
-        _diag_set('segment', '%s %d字节 %s' % (seg_status, total, head))
-        audio = _diag_ts_audio(seg_body) or audio_hint or '未识别'
-        _diag_set('audio', audio)
-    except Exception as e:
-        with _diag_lock:
-            current = dict(_diag_remarks)
-        if current['playlist'] == '测中':
-            _diag_set('playlist', '失败 %s' % str(e)[:40])
-        if current['segment'] == '测中':
-            _diag_set('segment', '未测 %s' % str(e)[:40])
-        if current['audio'] == '测中':
-            _diag_set('audio', '未测')
-
-
-def _diag_cards():
-    global _diag_started
-    with _diag_lock:
-        if not _diag_started:
-            _diag_started = True
-            threading.Thread(target=_diag_run, daemon=True).start()
-        remarks = dict(_diag_remarks)
-    return [
-        {'vod_id': 'diag:playlist', 'vod_name': '诊断CCTV1清单',
-         'vod_pic': '', 'vod_remarks': remarks['playlist']},
-        {'vod_id': 'diag:segment', 'vod_name': '诊断第一分片',
-         'vod_pic': '', 'vod_remarks': remarks['segment']},
-        {'vod_id': 'diag:audio', 'vod_name': '诊断音轨',
-         'vod_pic': '', 'vod_remarks': remarks['audio']},
-    ]
-
-
 class Spider(_BaseSpider):
     def init(self, extend=''):
         pass
@@ -8848,14 +8647,14 @@ class Spider(_BaseSpider):
         return '央卫浙现签'
 
     def homeContent(self, filter=False):
-        classes = [{'type_id': 'cctv', 'type_name': '央视频道15'},
+        classes = [{'type_id': 'cctv', 'type_name': '央视频道16'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
-        return {'class': classes, 'list': _diag_cards() + _pub(_all_list())}
+        return {'class': classes, 'list': _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
-        grp = {'cctv': '央视频道15', 'ws': '卫视频道',
+        grp = {'cctv': '央视频道16', 'ws': '卫视频道',
                 'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list()
                if grp is None or x['_grp'] == grp]
@@ -8865,13 +8664,6 @@ class Spider(_BaseSpider):
 
     def detailContent(self, ids):
         cid = ids[0] if ids else ''
-        if str(cid).startswith('diag:'):
-            name = {'diag:playlist': '诊断CCTV1清单',
-                    'diag:segment': '诊断第一分片',
-                    'diag:audio': '诊断音轨'}.get(cid, '诊断')
-            return {'list': [{'vod_id': cid, 'vod_name': name, 'vod_pic': '',
-                              'vod_play_from': '央卫浙现签',
-                              'vod_play_url': '播放$' + cid}]}
         name = cid
         for x in _all_list():
             if x['vod_id'] == cid:
@@ -8882,8 +8674,6 @@ class Spider(_BaseSpider):
 
     def playerContent(self, flag, id, vipFlags=None):
         sid = str(id)
-        if sid.startswith('diag:'):
-            return {'parse': 0, 'url': '', 'header': {}}
         if sid.startswith('ysp:') and sid[4:] in _CAST_MAP:
             chan = _CAST_MAP[sid[4:]]
             _cast_start_server()

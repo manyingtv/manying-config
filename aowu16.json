@@ -5,7 +5,7 @@
       "key": "Douban",
       "name": "豆瓣┃推荐",
       "type": 3,
-      "api": "./py/豆瓣.py?v=20261213g19",
+      "api": "./py/豆瓣.py?v=20261213g20",
       "searchable": 0,
       "quickSearch": 0,
       "changeable": 1
@@ -299,7 +299,7 @@
     {
       "name": "直播",
       "type": 0,
-      "url": "http://127.0.0.1:18977/merged.m3u?v=20261213g19"
+      "url": "http://127.0.0.1:18977/merged.m3u?v=20261213g20"
     }
   ],
   "parses": [

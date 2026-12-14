@@ -5364,28 +5364,28 @@ _tdmCHANNELS = [
 ]
 
 _ipandaCHANNELS = [
-    ('ipanda-chengdu', '成都基地 24小时', '央视频道1', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
-    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道1', 'fix|xiongmao01'),
-    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道1', 'fix|xiongmao02'),
-    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道1', 'fix|xiongmao03'),
-    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道1', 'fix|xiongmao04'),
-    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道1', 'fix|xiongmao05'),
-    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道1', 'fix|xiongmao06'),
-    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道1', 'fix|xiongmao07'),
-    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道1', 'fix|xiongmao08'),
-    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道1', 'fix|xiongmao09'),
-    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道1', 'fix|xiongmao10'),
-    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道1', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
-    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道1', 'fix|xiongmao11'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道1', 'fix|xiongmao12'),
-    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道1', 'fix|xiongmao13'),
-    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道1', 'fix|xiongmao14'),
-    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道1', 'fix|xiongmao15'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道1', 'fix|xiongmao16'),
-    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道1', 'fix|xiongmao18'),
-    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道1', 'fix|xiongmao20'),
-    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道1', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
-    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道1', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
+    ('ipanda-chengdu', '成都基地 24小时', '央视频道2', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
+    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道2', 'fix|xiongmao01'),
+    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道2', 'fix|xiongmao02'),
+    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道2', 'fix|xiongmao03'),
+    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道2', 'fix|xiongmao04'),
+    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道2', 'fix|xiongmao05'),
+    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道2', 'fix|xiongmao06'),
+    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道2', 'fix|xiongmao07'),
+    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道2', 'fix|xiongmao08'),
+    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道2', 'fix|xiongmao09'),
+    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道2', 'fix|xiongmao10'),
+    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道2', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
+    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道2', 'fix|xiongmao11'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道2', 'fix|xiongmao12'),
+    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道2', 'fix|xiongmao13'),
+    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道2', 'fix|xiongmao14'),
+    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道2', 'fix|xiongmao15'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道2', 'fix|xiongmao16'),
+    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道2', 'fix|xiongmao18'),
+    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道2', 'fix|xiongmao20'),
+    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道2', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
+    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道2', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
 ]
 
 _mgtvCHANNELS = [
@@ -5798,10 +5798,10 @@ _XQ_LOCAL_IN_PROVINCIAL = {
 
 def _xq_group(key, name, grp):
     if key == 'ipanda':
-        return '央视频道1'
+        return '央视频道2'
     if key == 'bestvfj' and (name.startswith('CCTV')
                               or name.startswith('中国教育')):
-        return '央视频道1'
+        return '央视频道2'
     if '卫视' in name:
         return '卫视频道'
     if key in _XQ_PROVINCIAL:
@@ -5815,7 +5815,7 @@ def _xq_group(key, name, grp):
 def _all_list():
     lst = []
     for r in _ysp_CHANNELS:
-        grp = '央视频道1' if r[0] in _YSP_CCTV_IDS else '卫视频道'
+        grp = '央视频道2' if r[0] in _YSP_CCTV_IDS else '卫视频道'
         lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1], 'vod_pic': '',
                     'vod_remarks': grp + '现签', '_grp': grp})
     for r in _zj_CHANNELS:
@@ -5835,6 +5835,120 @@ def _pub(lst):
             for x in lst]
 
 
+
+# ---- 本地服务中转（央视频台）：播放器只碰本地，服务现签+拉清单+改写分片 ----
+import http.server as _relay_http
+
+_RELAY_PORT = 18978
+_relay_started = False
+_relay_lock = threading.Lock()
+
+
+def _relay_b64e(s):
+    return base64.urlsafe_b64encode(s.encode()).decode().rstrip('=')
+
+
+def _relay_b64d(s):
+    return base64.urlsafe_b64decode(s + '=' * (-len(s) % 4)).decode()
+
+
+def _relay_local(url):
+    return 'http://127.0.0.1:%d/seg?u=%s' % (_RELAY_PORT, _relay_b64e(url))
+
+
+def _relay_rewrite(text, base_url):
+    out = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith('#'):
+            def _sub(m):
+                return 'URI="%s"' % _relay_local(
+                    urllib.parse.urljoin(base_url, m.group(1)))
+            out.append(re.sub(r'URI="([^"]+)"', _sub, s))
+        else:
+            out.append(_relay_local(urllib.parse.urljoin(base_url, s)))
+    return '\n'.join(out) + '\n'
+
+
+def _relay_fetch(url, timeout=10):
+    req = urllib.request.Request(url, headers={
+        'User-Agent': 'qqlive',
+        'Referer': 'https://live.cctv.cn/',
+        'Accept': 'application/vnd.apple.mpegurl,application/json,*/*'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(), r.headers.get('Content-Type', ''), r.geturl()
+
+
+class _RelayHandler(_relay_http.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype):
+        if isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-cache')
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except Exception:
+            pass
+
+    def do_GET(self):
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path.startswith('/ysp/'):
+                cid = parsed.path[5:].split('.')[0]
+                url = _ysp_resolve(cid)
+                if not url:
+                    return self._send(502, 'sign failed', 'text/plain')
+                data, _ct, final = _relay_fetch(url)
+                text = data.decode('utf-8', 'ignore')
+                if '#EXTM3U' not in text:
+                    return self._send(502, 'not playlist', 'text/plain')
+                return self._send(200, _relay_rewrite(text, final),
+                                  'application/vnd.apple.mpegurl')
+            if parsed.path == '/seg':
+                qs = urllib.parse.parse_qs(parsed.query)
+                url = _relay_b64d(qs.get('u', [''])[0])
+                if not url.startswith(('http://', 'https://')):
+                    return self._send(400, 'bad url', 'text/plain')
+                data, ct, final = _relay_fetch(url, timeout=15)
+                head = data[:64].decode('utf-8', 'ignore')
+                if '#EXTM3U' in head or '.m3u8' in final.split('?')[0]:
+                    text = data.decode('utf-8', 'ignore')
+                    if '#EXTM3U' in text:
+                        return self._send(
+                            200, _relay_rewrite(text, final),
+                            'application/vnd.apple.mpegurl')
+                return self._send(200, data, ct or 'video/MP2T')
+            return self._send(404, 'not found', 'text/plain')
+        except Exception:
+            try:
+                self._send(502, 'relay failed', 'text/plain')
+            except Exception:
+                pass
+
+
+def _relay_start():
+    global _relay_started
+    with _relay_lock:
+        if _relay_started:
+            return
+        _relay_started = True
+    try:
+        srv = _relay_http.ThreadingHTTPServer(
+            ('127.0.0.1', _RELAY_PORT), _RelayHandler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    except Exception:
+        pass
+
+
 try:
     from base.spider import Spider as _BaseSpider
 except Exception:
@@ -5844,20 +5958,20 @@ except Exception:
 
 class Spider(_BaseSpider):
     def init(self, extend=''):
-        pass
+        _relay_start()
 
     def getName(self):
         return '央卫浙现签'
 
     def homeContent(self, filter=False):
-        classes = [{'type_id': 'cctv', 'type_name': '央视频道1'},
+        classes = [{'type_id': 'cctv', 'type_name': '央视频道2'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
         return {'class': classes, 'list': _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
-        grp = {'cctv': '央视频道1', 'ws': '卫视频道',
+        grp = {'cctv': '央视频道2', 'ws': '卫视频道',
                 'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list()
                if grp is None or x['_grp'] == grp]
@@ -5909,9 +6023,10 @@ class Spider(_BaseSpider):
                         return {'parse': 0, 'url': url or '', 'header': h}
                 return {'parse': 0, 'url': '', 'header': {}}
             id = local
-        return {'parse': 0, 'url': _ysp_resolve(id),
-                'header': {'User-Agent': 'qqlive',
-                           'Referer': 'https://live.cctv.cn/'}}
+        _relay_start()
+        return {'parse': 0,
+                'url': 'http://127.0.0.1:%d/ysp/%s.m3u8' % (_RELAY_PORT, id),
+                'header': {'User-Agent': 'qqlive'}}
 
     def searchContent(self, key, quick=False, pg=1):
         return {'list': _pub([x for x in _all_list()

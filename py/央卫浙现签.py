@@ -387,7 +387,9 @@ class Spider(_BaseSpider):
         classes = [{'type_id': 'cctv', 'type_name': '央视频道'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'zj', 'type_name': '浙江地方'}]
-        classes += [{'type_id': 'zj:' + c, 'type_name': c} for c in _zj_CITIES]
+        classes += [{'type_id': 'zj:' + c,
+                     'type_name': '浙县级' if c == '浙江地方' else c}
+                    for c in _zj_CITIES]
         return {'class': classes, 'list': _all_list()}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):

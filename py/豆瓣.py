@@ -1844,14 +1844,19 @@ _PINYIN_INITIAL = {
 
 def _merged_sort_key(name):
     if not name:
-        return ("Z", name)
+        return (2, 0, "Z", name)
+    m = re.match(r"^CCTV-?(\d+)(\+)?", name, re.I)
+    if m:
+        return (0, int(m.group(1)) * 2 + (1 if m.group(2) else 0), "", name)
+    if name.upper().startswith("CCTV"):
+        return (1, 0, "", name)
     first = name[0]
     if first.isascii():
-        return (first.upper(), name)
+        return (2, 0, first.upper(), name)
     for letter, chars in _PINYIN_INITIAL.items():
         if first in chars:
-            return (letter, name)
-    return ("Z", name)
+            return (2, 0, letter, name)
+    return (2, 0, "Z", name)
 
 
 def _merged_m3u_text(host):

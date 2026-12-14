@@ -1,0 +1,16 @@
+{
+  "spider": "",
+  "wallpaper": "",
+  "sites": [
+    {
+      "key": "zhejiang_xianqian",
+      "name": "浙江现签",
+      "type": 3,
+      "api": "https://manyingtv.github.io/manying-config/py/%E6%B5%99%E6%B1%9F%E7%8E%B0%E7%AD%BE.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0
+    }
+  ],
+  "lives": []
+}

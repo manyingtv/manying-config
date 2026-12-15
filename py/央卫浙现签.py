@@ -5467,28 +5467,28 @@ _tdmCHANNELS = [
 ]
 
 _ipandaCHANNELS = [
-    ('ipanda-chengdu', '成都基地 24小时', '央视频道22', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
-    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道22', 'fix|xiongmao01'),
-    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道22', 'fix|xiongmao02'),
-    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道22', 'fix|xiongmao03'),
-    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道22', 'fix|xiongmao04'),
-    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道22', 'fix|xiongmao05'),
-    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道22', 'fix|xiongmao06'),
-    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道22', 'fix|xiongmao07'),
-    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道22', 'fix|xiongmao08'),
-    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道22', 'fix|xiongmao09'),
-    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道22', 'fix|xiongmao10'),
-    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道22', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
-    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道22', 'fix|xiongmao11'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道22', 'fix|xiongmao12'),
-    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道22', 'fix|xiongmao13'),
-    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道22', 'fix|xiongmao14'),
-    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道22', 'fix|xiongmao15'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道22', 'fix|xiongmao16'),
-    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道22', 'fix|xiongmao18'),
-    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道22', 'fix|xiongmao20'),
-    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道22', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
-    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道22', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
+    ('ipanda-chengdu', '成都基地 24小时', '央视频道23', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
+    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道23', 'fix|xiongmao01'),
+    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道23', 'fix|xiongmao02'),
+    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道23', 'fix|xiongmao03'),
+    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道23', 'fix|xiongmao04'),
+    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道23', 'fix|xiongmao05'),
+    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道23', 'fix|xiongmao06'),
+    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道23', 'fix|xiongmao07'),
+    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道23', 'fix|xiongmao08'),
+    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道23', 'fix|xiongmao09'),
+    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道23', 'fix|xiongmao10'),
+    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道23', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
+    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道23', 'fix|xiongmao11'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道23', 'fix|xiongmao12'),
+    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道23', 'fix|xiongmao13'),
+    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道23', 'fix|xiongmao14'),
+    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道23', 'fix|xiongmao15'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道23', 'fix|xiongmao16'),
+    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道23', 'fix|xiongmao18'),
+    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道23', 'fix|xiongmao20'),
+    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道23', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
+    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道23', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
 ]
 
 _mgtvCHANNELS = [
@@ -5934,7 +5934,7 @@ _XQ_LOCAL_IN_PROVINCIAL = {
 
 def _xq_group(key, name, grp):
     if key == 'ipanda':
-        return '央视频道22'
+        return '央视频道23'
     if '卫视' in name:
         return '卫视频道'
     if key in _XQ_PROVINCIAL:
@@ -5970,7 +5970,7 @@ def _all_list():
             continue
         lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1],
                     'vod_pic': _LOGOS.get('ysp:' + r[0], ''),
-                    'vod_remarks': '央视频道22现签', '_grp': '央视频道22'})
+                    'vod_remarks': '央视频道23现签', '_grp': '央视频道23'})
     for r in _zj_CHANNELS:
         lst.append({'vod_id': 'zj:' + r[0], 'vod_name': r[1], 'vod_pic': _LOGOS.get('zj:' + r[0], ''),
                     'vod_remarks': r[2] + '现签', '_grp': '地方台'})
@@ -6287,6 +6287,16 @@ def _relay_direct_body_locked(cid):
 # 签空/拉不到回退原直签，不回死中转地址。
 _relay_gdtv = {}  # cid -> {body, at, access, refreshing, last_url}
 _relay_gdtv_locks = {}
+_relay_gdtv_gen = [0]  # 切台代次：点非广东台即递增，后台换票线程见代次变立即退出
+
+
+def _relay_gdtv_stop_all():
+    """切到非广东台时停广东后台换票，不与其它台抢网络/CPU。"""
+    with _relay_mlock:
+        _relay_gdtv_gen[0] += 1
+        for st in _relay_gdtv.values():
+            st['access'] = 0
+            st['refreshing'] = False
 
 
 def _relay_gdtv_lock(cid):
@@ -6341,26 +6351,30 @@ def _relay_gdtv_fetch(cid):
         return ''
 
 
-def _relay_gdtv_refresh_loop(cid):
-    """播放器在看时后台换票：成每30秒一轮，败15秒重试，停看90秒退出。"""
+def _relay_gdtv_refresh_loop(cid, gen):
+    """播放器在看时后台换票：成每30秒一轮，败15秒重试。
+    切台（代次变）或停看45秒立即退出，绝不与其它台同时签。"""
     while True:
         with _relay_mlock:
             st = _relay_gdtv.get(cid)
-            if not st or time.time() - st.get('access', 0) > 90:
-                if st:
+            if gen != _relay_gdtv_gen[0] or not st \
+                    or time.time() - st.get('access', 0) > 45:
+                if st and gen == _relay_gdtv_gen[0]:
                     st['refreshing'] = False
                 return
             age = time.time() - st.get('at', 0)
         time.sleep(max(2, 30 - age))
         with _relay_mlock:
             st = _relay_gdtv.get(cid)
-            if not st or time.time() - st.get('access', 0) > 90:
-                if st:
+            if gen != _relay_gdtv_gen[0] or not st \
+                    or time.time() - st.get('access', 0) > 45:
+                if st and gen == _relay_gdtv_gen[0]:
                     st['refreshing'] = False
                 return
         with _relay_gdtv_lock(cid):
-            if not _relay_gdtv_fetch(cid):
-                time.sleep(15)
+            ok = bool(_relay_gdtv_fetch(cid))
+        if not ok:
+            time.sleep(15)
 
 
 def _relay_gdtv_body(cid):
@@ -6374,7 +6388,19 @@ def _relay_gdtv_body(cid):
             if not cur.get('refreshing'):
                 cur['refreshing'] = True
                 threading.Thread(target=_relay_gdtv_refresh_loop,
-                                 args=(cid,), daemon=True).start()
+                                 args=(cid, _relay_gdtv_gen[0]),
+                                 daemon=True).start()
+        return st['body']
+    if st.get('body'):
+        # 有旧清单先回旧清单，后台线程换票刷新，不堵播放器拉清单的线程
+        with _relay_mlock:
+            cur = _relay_gdtv.setdefault(cid, {})
+            cur['access'] = now
+            if not cur.get('refreshing'):
+                cur['refreshing'] = True
+                threading.Thread(target=_relay_gdtv_refresh_loop,
+                                 args=(cid, _relay_gdtv_gen[0]),
+                                 daemon=True).start()
         return st['body']
     with _relay_gdtv_lock(cid):
         with _relay_mlock:
@@ -6390,7 +6416,8 @@ def _relay_gdtv_body(cid):
             if not cur.get('refreshing'):
                 cur['refreshing'] = True
                 threading.Thread(target=_relay_gdtv_refresh_loop,
-                                 args=(cid,), daemon=True).start()
+                                 args=(cid, _relay_gdtv_gen[0]),
+                                 daemon=True).start()
     return body
 
 
@@ -9157,14 +9184,14 @@ class Spider(_BaseSpider):
         return '央卫浙现签'
 
     def homeContent(self, filter=False):
-        classes = [{'type_id': 'cctv', 'type_name': '央视频道22'},
+        classes = [{'type_id': 'cctv', 'type_name': '央视频道23'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
         return {'class': classes, 'list': _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
-        grp = {'cctv': '央视频道22', 'ws': '卫视频道',
+        grp = {'cctv': '央视频道23', 'ws': '卫视频道',
                 'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list()
                if grp is None or x['_grp'] == grp]
@@ -9184,6 +9211,8 @@ class Spider(_BaseSpider):
 
     def playerContent(self, flag, id, vipFlags=None):
         sid = str(id)
+        if not sid.startswith('gdtv:'):
+            _relay_gdtv_stop_all()
         if sid.startswith('ysp:') and sid[4:] in _CAST_MAP:
             chan = _CAST_MAP[sid[4:]]
             _cast_start_server()

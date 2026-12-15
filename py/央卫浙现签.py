@@ -2141,6 +2141,7 @@ def _gdtv_resolve(local_id):
                 % (_cid, _cid,
                    _gdtv_base64.b64encode(_node.encode('latin1')).decode()))
         _preflight = _gdtv_request.Request(_url, method='OPTIONS', headers={
+            'User-Agent': _gdtv_UA,
             'Origin': 'https://www.gdtv.cn',
             'Access-Control-Request-Method': 'GET',
             'Access-Control-Request-Headers':
@@ -2151,7 +2152,8 @@ def _gdtv_resolve(local_id):
                     _preflight, timeout=max(0.1, _deadline - _gdtv_time.time())) as _resp:
                 _resp.read(65536)
         except Exception:
-            pass  # 预检被拦时仍试频道接口，拿到地址再说
+            # 省预检接口仍回200但下发短令牌致清单403，预检失败直接回空
+            return ('', {})
         try:
             _detail = _gdtv_get_json(_url, _deadline)
         except Exception:
@@ -3707,7 +3709,7 @@ def _xinjiang_rsa_encrypt_b64(_pem, _msg):
     _em = b'\x00\x02' + _ps[:_ps_len] + b'\x00' + _msg
     _ct = pow(int.from_bytes(_em, 'big'), _exp, _mod).to_bytes(_k, 'big')
     return _b64.b64encode(_ct).decode()
-def _xinjiangresolve_once(local_id):
+def _xinjiangresolve_once(local_id, _dl=None):
     import hashlib as _h, json as _j, random as _rnd, re as _re, time as _t, urllib.request as _u
     from urllib.parse import urlparse as _up, urljoin as _uj, urlencode as _ue
     _row = next((r for r in _xinjiangCHANNELS if r[0] == local_id), None)
@@ -3716,7 +3718,8 @@ def _xinjiangresolve_once(local_id):
     _cid, _call, _path = _row[3]
     _page = 'https://www.xjtvs.com.cn/column/tv/434'
     _ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
-    _dl = _t.monotonic() + 8
+    if _dl is None:
+        _dl = _t.monotonic() + 20
     def _get(_url, _headers=None, _cap=4194304):
         _to = _dl - _t.monotonic()
         if _to <= 0.1:
@@ -3747,11 +3750,15 @@ def _xinjiangresolve_once(local_id):
                     _scripts.append(_abs)
             _material = None
             for _surl in _scripts[:32]:
-                _bundle = _get(_surl)
-                if 'TVChannelList' not in _bundle or 'BEGIN PUBLIC KEY' not in _bundle:
+                try:
+                    _bundle = _get(_surl)
+                    if 'TVChannelList' not in _bundle or 'BEGIN PUBLIC KEY' not in _bundle:
+                        continue
+                    _material = _xinjiang_extract(_bundle, _date)
+                except Exception:
                     continue
-                _material = _xinjiang_extract(_bundle, _date)
-                break
+                if _material:
+                    break
             if not _material:
                 return ('', {})
             _cache = {'date': _date, 'material': _material, 'exp': _t.time() + 21600}
@@ -3817,15 +3824,18 @@ _beijingCHANNELS = []
 
 
 def _xinjiangresolve(local_id):
-    # 失败清签名材料缓存并强制现抓重试一次（材料轮换后旧缓存会一直签失败）
-    url, header = _xinjiangresolve_once(local_id)
+    # 失败清签名材料缓存并强制现抓重试一次（材料轮换后旧缓存会一直
+    # 签失败）；两轮共用20秒总时限
+    import time as _t
+    _dl = _t.monotonic() + 20
+    url, header = _xinjiangresolve_once(local_id, _dl)
     if url:
         return (url, header)
     try:
         _xinjiangresolve_once._cache = None
     except Exception:
         pass
-    return _xinjiangresolve_once(local_id)
+    return _xinjiangresolve_once(local_id, _dl)
 
 def _beijingresolve(local_id):
     return ('', {})
@@ -6165,6 +6175,16 @@ def _relay_manifest_body(cid):
 
 # ---- 13台直签中转：主备试拉、子清单滚动刷新、冷却只拦现签 ----
 _relay_direct = {}  # cid -> {media, body, at, access, cooldown, target}
+_relay_direct_locks = {}
+
+
+def _relay_direct_lock(cid):
+    with _relay_mlock:
+        lock = _relay_direct_locks.get(cid)
+        if lock is None:
+            lock = threading.Lock()
+            _relay_direct_locks[cid] = lock
+        return lock
 
 
 def _relay_direct_fetch_once(cid, force=False):
@@ -6229,6 +6249,11 @@ def _relay_direct_fetch_once(cid, force=False):
 
 
 def _relay_direct_body(cid):
+    with _relay_direct_lock(cid):
+        return _relay_direct_body_locked(cid)
+
+
+def _relay_direct_body_locked(cid):
     now = time.time()
     with _relay_mlock:
         st = dict(_relay_direct.get(cid) or {})
@@ -6348,15 +6373,16 @@ def _relay_start():
     global _relay_started
     with _relay_lock:
         if _relay_started:
-            return
-        _relay_started = True
-    try:
-        srv = _relay_http.ThreadingHTTPServer(
-            ('127.0.0.1', _RELAY_PORT), _RelayHandler)
+            return True
+        try:
+            srv = _relay_http.ThreadingHTTPServer(
+                ('127.0.0.1', _RELAY_PORT), _RelayHandler)
+        except Exception:
+            return False
         srv.daemon_threads = True
         threading.Thread(target=srv.serve_forever, daemon=True).start()
-    except Exception:
-        pass
+        _relay_started = True
+        return True
 
 
 # ---- 投屏设备协议核心（央视26台，本地服务18979） ----
@@ -8840,6 +8866,55 @@ class _CastHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
+def _cast_verify_first_seg(r, body):
+    """整片拉前2个候选首分片之一验活，进分片缓存。"""
+    try:
+        tokens = re.findall(r'/seg\?u=([A-Za-z0-9_\-=]+)', body or '')
+        reals = []
+        for tok in tokens:
+            try:
+                reals.append(_cast_dec(tok))
+            except Exception:
+                continue
+        segs = [u for u in reals
+                if not urllib.parse.urlsplit(u).path.lower().endswith('.m3u8')]
+        if not segs and reals:
+            sub = reals[0]
+            headers = r.playback_headers_for_ts_url(sub)
+            status, _ct, text, eff = fetch_playlist_http1(sub, headers)
+            if not 200 <= status < 300 or '#EXTM3U' not in text:
+                return False
+            for line in text.splitlines():
+                line = line.strip()
+                if line and not line.startswith('#'):
+                    segs.append(urllib.parse.urljoin(eff or sub, line))
+        for real in segs[:2]:
+            try:
+                hit = _cast_seg_cache_get(real)
+                if hit and hit[0]:
+                    return True
+                headers = r.playback_headers_for_ts_url(real)
+                req = urllib.request.Request(real, headers=headers)
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    if not 200 <= resp.status < 300:
+                        continue
+                    data = resp.read()
+                    ctype = resp.headers.get('Content-Type', 'video/MP2T')
+                if data:
+                    try:
+                        _filt = _CastVividFilter()
+                        data = _filt.feed(data) + _filt.flush()
+                    except Exception:
+                        pass
+                    _cast_seg_cache_put(real, data, ctype)
+                    return True
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return False
+
+
 def _cast_has_ticket(r, chan):
     ttl = float(getattr(r.args, 'stale_while_refresh_ttl', 0.0) or 0.0)
     now = time.time()
@@ -8990,11 +9065,21 @@ class Spider(_BaseSpider):
             r = _cast_make_resolver()
             # cast验通版外围：play前拉清单确认，成回本地中转，
             # 不成回退现签直签，不回死中转地址
-            try:
-                body = r.fetch_channel_playlist(
-                    chan, '127.0.0.1:%d' % _CAST_PORT, 'http')
-            except Exception:
+            body = ''
+            for _attempt in range(2):
+                try:
+                    body = r.fetch_channel_playlist(
+                        chan, '127.0.0.1:%d' % _CAST_PORT, 'http')
+                except Exception:
+                    body = ''
+                if body and '#EXTM3U' in body \
+                        and _cast_verify_first_seg(r, body):
+                    break
                 body = ''
+                try:
+                    r.ensure_channel(chan, force=True)
+                except Exception:
+                    break
             if body and '#EXTM3U' in body:
                 return {'parse': 0, 'header': {},
                         'url': 'http://127.0.0.1:%d/%s.m3u8'
@@ -9006,8 +9091,7 @@ class Spider(_BaseSpider):
         if sid.startswith('ysp:'):
             # 13台直签走本地中转：主备试拉、子清单滚动刷新、分片直连；
             # 中转拉不到回退现签直签地址，不回死中转地址
-            _relay_start()
-            if _relay_direct_body(sid):
+            if _relay_start() and _relay_direct_body(sid):
                 return {'parse': 0, 'header': {},
                         'url': 'http://127.0.0.1:%d/play/%s.m3u8'
                                % (_RELAY_PORT, sid)}

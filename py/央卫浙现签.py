@@ -334,6 +334,60 @@ def _ysp_sign_once(cid):
     return ''
 
 
+def _ysp_backurls(data):
+    out, seen = [], set()
+    def add(v):
+        if isinstance(v, str):
+            for u in re.findall(r"https?://[^\s\"',;]+", v):
+                if u not in seen:
+                    seen.add(u); out.append(u)
+        elif isinstance(v, list):
+            for x in v: add(x)
+        elif isinstance(v, dict):
+            for x in v.values(): add(x)
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if re.search(r'back|backup|spare|alternate', k, re.I):
+                add(v)
+    return out
+
+
+_ysp_entry_cache = {}
+_ysp_sign_times = []
+_ysp_entry_lock = threading.Lock()
+
+
+def _ysp_sign_entries(cid, force=False):
+    """直签入口主+备：入口缓存5分钟、取票20张/分钟，403不连打。"""
+    row = next((r for r in _ysp_CHANNELS if r[0] == cid), None)
+    if not row:
+        return []
+    with _ysp_entry_lock:
+        hit = _ysp_entry_cache.get(cid)
+        if not force and hit and time.time() - hit[1] < 300:
+            return list(hit[0])
+        now = time.time()
+        while _ysp_sign_times and now - _ysp_sign_times[0] > 60:
+            _ysp_sign_times.pop(0)
+        if len(_ysp_sign_times) >= 20:
+            return list(hit[0]) if hit else []
+        _ysp_sign_times.append(now)
+    try:
+        defn = row[4] if len(row) > 4 and row[4] else 'fhd'
+        data = _ysp_play_url(row[2], row[3], defn)
+        if int(data.get('iretcode', -1)) == 0 and data.get('playurl'):
+            urls = [data['playurl']] + [u for u in _ysp_backurls(data)
+                                         if u != data['playurl']]
+            with _ysp_entry_lock:
+                _ysp_entry_cache[cid] = (urls, time.time())
+            return urls
+    except Exception:
+        pass
+    with _ysp_entry_lock:
+        hit = _ysp_entry_cache.get(cid)
+    return list(hit[0]) if hit else []
+
+
 _ysp_cache = {}
 _ysp_inflight = {}
 _ysp_lock = threading.Lock()
@@ -372,15 +426,6 @@ def _ysp_resolve(cid, force=False):
         ev.set()
 
 
-def _ysp_prefetch(cid):
-    with _ysp_lock:
-        hit = _ysp_cache.get(cid)
-        if hit and time.time() - hit[1] < _ysp_CACHE_TTL:
-            return
-        if cid in _ysp_inflight:
-            return
-    threading.Thread(target=_ysp_resolve, args=(cid,),
-                     daemon=True).start()
 
 
 def _zj_resolve(cid):
@@ -548,15 +593,26 @@ def _anhui_cdn_url(url):
     return _anhui_CDN_BASE + path + '/' + _anhui_md5(params) + '.json'
 
 
+_anhui_cdn_first = False
+
+
 def _anhui_get(url):
-    # 主接口 4xx/5xx 时试一次官方 CDN 备用
+    # 主接口失败试官方 CDN 备用（CDN 再失败重试一次），主接口被拒后
+    # 记住 CDN 优先；identity 防 gzip 体截断
+    global _anhui_cdn_first
     last = None
-    for target in (url, _anhui_cdn_url(url)):
+    cdn = _anhui_cdn_url(url)
+    targets = (cdn, cdn, url) if _anhui_cdn_first else (url, cdn, cdn)
+    for target in targets:
         try:
             req = urllib.request.Request(target, headers={
-                'User-Agent': _anhui_UA, 'Accept': 'application/json'})
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                return resp.read(2 * 1024 * 1024).decode('utf-8', 'replace')
+                'User-Agent': _anhui_UA, 'Accept': 'application/json',
+                'Accept-Encoding': 'identity'})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                text = resp.read(2 * 1024 * 1024).decode('utf-8', 'replace')
+            if target == cdn:
+                _anhui_cdn_first = True
+            return text
         except Exception as e:
             last = e
     raise last
@@ -1662,6 +1718,7 @@ def _ningde_resolve(local_id):
             headers={'User-Agent': _b2_UA,
                      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
                      'Accept': 'application/json, text/plain, */*',
+                     'Accept-Encoding': 'identity',
                      'Origin': 'https://app.0593tv.cn',
                      'Referer': 'https://app.0593tv.cn/jhxtapi/jhxt/Live/newsShow/id/' + lid},
             follow=False)
@@ -2069,7 +2126,7 @@ def _gdtv_resolve(local_id):
     _cid = str(local_id or '')
     if _cid not in dict((c[0], c) for c in _gdtv_CHANNELS):
         return ('', {})
-    _deadline = _gdtv_time.time() + 7.5
+    _deadline = _gdtv_time.time() + 20
     try:
         _initial = _gdtv_get_json('https://tcdn-api.itouchtv.cn/getParam', _deadline)
         _node = _initial.get('node') if isinstance(_initial, dict) else ''
@@ -2095,7 +2152,10 @@ def _gdtv_resolve(local_id):
                 _resp.read(65536)
         except Exception:
             pass  # 预检被拦时仍试频道接口，拿到地址再说
-        _detail = _gdtv_get_json(_url, _deadline)
+        try:
+            _detail = _gdtv_get_json(_url, _deadline)
+        except Exception:
+            _detail = _gdtv_get_json(_url, _deadline)
         if not isinstance(_detail, dict) or int(_detail.get('pk') or 0) != int(_cid):
             return ('', {})
         _streams = _gdtv_json.loads(_detail.get('playUrl') or '{}')
@@ -2656,7 +2716,7 @@ def _sichuancitiesresolve(local_id):
     if not _row:
         return ('', {})
     _c = _row[3]
-    _dl = _t.monotonic() + 8
+    _dl = _t.monotonic() + 20
     _page = _c['page']
     _origin = '%s://%s' % (_up(_page).scheme, _up(_page).netloc)
     _mh = {'User-Agent': 'Mozilla/5.0', 'Referer': _page, 'Origin': _origin}
@@ -3047,12 +3107,23 @@ def _shaanxi_aes128_cbc_decrypt(_data, _key, _iv):
         _out += bytes(_dec[_k] ^ _prev[_k] for _k in range(16))
         _prev = _blk
     return _out
+_shaanxi_table_cache = [0, None]
+
+
 def _shaanxiresolve(local_id):
     import base64 as _b64, json as _j, re as _re, time as _t, urllib.request as _u
     from urllib.parse import urlparse as _up
     _row = next((r for r in _shaanxiCHANNELS if r[0] == local_id), None)
     if not _row:
         return ('', {})
+    # 频道表缓存5分钟；现抓失败回旧表，绝不挂死
+    if _shaanxi_table_cache[1] is not None and _t.time() - _shaanxi_table_cache[0] < 300:
+        _d = _shaanxi_table_cache[1]
+        _url = ((_d.get('sxbc') or {}).get(_row[3]) or {}).get('m3u8') or ''
+        _p = _up(_url)
+        if _p.scheme in ('http', 'https') and _p.hostname == 'stream.snrtv.com' \
+                and _re.match(r'^/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.m3u8$', _p.path):
+            return ('%s://%s%s?_=%d' % (_p.scheme, _p.netloc, _p.path, int(_t.time())), {})
     try:
         _req = _u.Request('https://toutiao.cnwest.com/static/v1/group/stream.js',
                           headers={'Accept': '*/*', 'Referer': 'http://live.snrtv.com/',
@@ -3066,6 +3137,8 @@ def _shaanxiresolve(local_id):
         _plain = _shaanxi_aes128_cbc_decrypt(_b64.b64decode(_tv.group(1)[16:]),
                                              _tv.group(1)[:16].encode(), _radio.group(1)[:16].encode())
         _d = _j.loads(_plain.rstrip(b'\x00').decode('utf-8'))
+        _shaanxi_table_cache[0] = _t.time()
+        _shaanxi_table_cache[1] = _d
         _url = ((_d.get('sxbc') or {}).get(_row[3]) or {}).get('m3u8') or ''
         _p = _up(_url)
         if _p.scheme not in ('http', 'https') or _p.hostname != 'stream.snrtv.com' \
@@ -3074,6 +3147,13 @@ def _shaanxiresolve(local_id):
         # 清单地址带秒级参数，避开 CDN 个别卡住的节点分配
         return ('%s://%s%s?_=%d' % (_p.scheme, _p.netloc, _p.path, int(_t.time())), {})
     except Exception:
+        _d = _shaanxi_table_cache[1]
+        if _d is not None:
+            _url = ((_d.get('sxbc') or {}).get(_row[3]) or {}).get('m3u8') or ''
+            _p = _up(_url)
+            if _p.scheme in ('http', 'https') and _p.hostname == 'stream.snrtv.com' \
+                    and _re.match(r'^/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.m3u8$', _p.path):
+                return ('%s://%s%s?_=%d' % (_p.scheme, _p.netloc, _p.path, int(_t.time())), {})
         return ('', {})
 
 # ---- 甘肃：官网频道接口现取 ----
@@ -3627,7 +3707,7 @@ def _xinjiang_rsa_encrypt_b64(_pem, _msg):
     _em = b'\x00\x02' + _ps[:_ps_len] + b'\x00' + _msg
     _ct = pow(int.from_bytes(_em, 'big'), _exp, _mod).to_bytes(_k, 'big')
     return _b64.b64encode(_ct).decode()
-def _xinjiangresolve(local_id):
+def _xinjiangresolve_once(local_id):
     import hashlib as _h, json as _j, random as _rnd, re as _re, time as _t, urllib.request as _u
     from urllib.parse import urlparse as _up, urljoin as _uj, urlencode as _ue
     _row = next((r for r in _xinjiangCHANNELS if r[0] == local_id), None)
@@ -3655,7 +3735,7 @@ def _xinjiangresolve(local_id):
             return _buf.decode('utf-8', 'replace')
     try:
         _date = _t.strftime('%Y-%m-%d', _t.gmtime(_t.time() + 28800))
-        _cache = getattr(_xinjiangresolve, '_cache', None)
+        _cache = getattr(_xinjiangresolve_once, '_cache', None)
         if not _cache or _cache.get('date') != _date or _cache.get('exp', 0) < _t.time():
             _html = _get(_page)
             _scripts = []
@@ -3675,7 +3755,7 @@ def _xinjiangresolve(local_id):
             if not _material:
                 return ('', {})
             _cache = {'date': _date, 'material': _material, 'exp': _t.time() + 21600}
-            _xinjiangresolve._cache = _cache
+            _xinjiangresolve_once._cache = _cache
         _mat = _cache['material']
         _stamp_d = _j.loads(_get('https://slstapi.xjtvs.com.cn/api/Func/Timestamp?json=true'))
         _stamp = str(_stamp_d.get('data') or '')
@@ -3719,7 +3799,7 @@ def _xinjiangresolve(local_id):
                 or not _re.match(r'^\d{10}-\d+-\d+-[a-f0-9]{32}$', _qq.get('auth_key') or '', _re.I) \
                 or not _re.match(r'^[a-f0-9-]{36}$', _qq.get('aliyun_uuid') or '', _re.I):
             return ('', {})
-        return (_raw, {'Origin': 'https://www.xjtvs.com.cn', 'Referer': _page})
+        return (_raw, {'User-Agent': _ua, 'Origin': 'https://www.xjtvs.com.cn', 'Referer': _page})
     except Exception:
         return ('', {})
 
@@ -3734,6 +3814,18 @@ def _xinjiangresolve(local_id):
 # 本片段无登录会话可用，整组跳过，不列台、不编造地址。
 _beijingCHANNELS = []
 
+
+
+def _xinjiangresolve(local_id):
+    # 失败清签名材料缓存并强制现抓重试一次（材料轮换后旧缓存会一直签失败）
+    url, header = _xinjiangresolve_once(local_id)
+    if url:
+        return (url, header)
+    try:
+        _xinjiangresolve_once._cache = None
+    except Exception:
+        pass
+    return _xinjiangresolve_once(local_id)
 
 def _beijingresolve(local_id):
     return ('', {})
@@ -5365,28 +5457,28 @@ _tdmCHANNELS = [
 ]
 
 _ipandaCHANNELS = [
-    ('ipanda-chengdu', '成都基地 24小时', '央视频道20', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
-    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道20', 'fix|xiongmao01'),
-    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道20', 'fix|xiongmao02'),
-    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道20', 'fix|xiongmao03'),
-    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道20', 'fix|xiongmao04'),
-    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道20', 'fix|xiongmao05'),
-    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道20', 'fix|xiongmao06'),
-    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道20', 'fix|xiongmao07'),
-    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道20', 'fix|xiongmao08'),
-    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道20', 'fix|xiongmao09'),
-    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道20', 'fix|xiongmao10'),
-    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道20', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
-    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道20', 'fix|xiongmao11'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道20', 'fix|xiongmao12'),
-    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道20', 'fix|xiongmao13'),
-    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道20', 'fix|xiongmao14'),
-    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道20', 'fix|xiongmao15'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道20', 'fix|xiongmao16'),
-    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道20', 'fix|xiongmao18'),
-    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道20', 'fix|xiongmao20'),
-    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道20', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
-    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道20', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
+    ('ipanda-chengdu', '成都基地 24小时', '央视频道21', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
+    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道21', 'fix|xiongmao01'),
+    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道21', 'fix|xiongmao02'),
+    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道21', 'fix|xiongmao03'),
+    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道21', 'fix|xiongmao04'),
+    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道21', 'fix|xiongmao05'),
+    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道21', 'fix|xiongmao06'),
+    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道21', 'fix|xiongmao07'),
+    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道21', 'fix|xiongmao08'),
+    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道21', 'fix|xiongmao09'),
+    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道21', 'fix|xiongmao10'),
+    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道21', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
+    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道21', 'fix|xiongmao11'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道21', 'fix|xiongmao12'),
+    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道21', 'fix|xiongmao13'),
+    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道21', 'fix|xiongmao14'),
+    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道21', 'fix|xiongmao15'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道21', 'fix|xiongmao16'),
+    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道21', 'fix|xiongmao18'),
+    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道21', 'fix|xiongmao20'),
+    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道21', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
+    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道21', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
 ]
 
 _mgtvCHANNELS = [
@@ -5451,21 +5543,44 @@ def _cztvresolve(local_id):
         ordered = [by_code[c] for c in ('1080P', '720P') if c in by_code]
         ordered += [s for s in streams
                     if str(s.get('bitrateCode') or '').upper() not in ('AUDIO', '1080P', '720P')]
+        # 多节点逐个签+验拉清单，通的给播放器；1080P全坏降720P同法，
+        # 全坏/超预算回1080P首节点不回空（坏节点排第一整台死的实证修复）
+        candidates, seen = [], set()
         for stream in ordered:
             for raw in stream.get('urlList') or []:
                 url = str(raw or '').strip()
                 parts = urllib.parse.urlsplit(url)
                 if parts.scheme not in ('http', 'https') or not parts.path.lower().endswith('.m3u8'):
                     continue
-                ts = str(int(time.time() * 1000))
-                digest = hashlib.md5(
-                    ('%s-%s-0-0-CHWr9VybUeBZE1VB' % (parts.path, ts)).encode()).hexdigest()
-                query = urllib.parse.parse_qsl(parts.query)
-                query.append(('auth_key', '%s-0-0-%s' % (ts, digest)))
-                signed = urllib.parse.urlunsplit(
-                    (parts.scheme, parts.netloc, parts.path,
-                     urllib.parse.urlencode(query), ''))
-                return (signed, {'User-Agent': _cztvUA, 'Referer': 'https://www.cztv.com/'})
+                key = parts.netloc + parts.path
+                if key in seen:
+                    continue
+                seen.add(key)
+                candidates.append(parts)
+        if not candidates:
+            return ('', {})
+        header = {'User-Agent': _cztvUA, 'Referer': 'https://www.cztv.com/'}
+        def _sign(parts):
+            ts = str(int(time.time() * 1000))
+            digest = hashlib.md5(
+                ('%s-%s-0-0-CHWr9VybUeBZE1VB' % (parts.path, ts)).encode()).hexdigest()
+            query = urllib.parse.parse_qsl(parts.query)
+            query.append(('auth_key', '%s-0-0-%s' % (ts, digest)))
+            return urllib.parse.urlunsplit(
+                (parts.scheme, parts.netloc, parts.path,
+                 urllib.parse.urlencode(query), ''))
+        deadline = time.time() + 15
+        first_signed = ''
+        for parts in candidates:
+            signed = _sign(parts)
+            if not first_signed:
+                first_signed = signed
+            remain = deadline - time.time()
+            if remain <= 0.6:
+                break
+            if _direct_verify(signed, header, timeout=min(3, remain)):
+                return (signed, header)
+        return (first_signed, header)
     except Exception:
         pass
     return ('', {})
@@ -5541,6 +5656,9 @@ def _hkstvresolve(local_id):
         return ('', {})
 
 
+_lotustv_cache = [0, '']
+
+
 def _lotustvresolve(local_id):
     import html
     import json
@@ -5550,8 +5668,13 @@ def _lotustvresolve(local_id):
         return ('', {})
     headers = {'User-Agent': _batch8UA, 'Referer': 'https://www.lotustv.mo/',
                'Accept': 'text/html'}
+    # 入口缓存5分钟，免每次两步抓官网转圈
+    import time as _lt
+    if _lotustv_cache[1] and _lt.time() < _lotustv_cache[0]:
+        return (_lotustv_cache[1], {'User-Agent': _batch8UA,
+                                    'Referer': 'https://www.lotustv.mo/'})
     try:
-        home = _batch8get('https://www.lotustv.mo/', headers, timeout=6)
+        home = _batch8get('https://www.lotustv.mo/', headers, timeout=12)
         embed = None
         for tag in re.findall(r'<iframe\b[^>]*>', home, re.I):
             if re.search(r'\bid\s*=\s*["\']onlive["\']', tag, re.I):
@@ -5564,7 +5687,7 @@ def _lotustvresolve(local_id):
         m = re.fullmatch(r'https://cloud\.quklive\.com/cloud/a/embed/(\d+)', embed or '')
         if not m:
             return ('', {})
-        page = _batch8get(embed, headers, timeout=6)
+        page = _batch8get(embed, headers, timeout=12)
         m2 = re.search(r'\bvar\s+activity\s*=\s*(\{.*\})\s*;', page)
         if not m2:
             return ('', {})
@@ -5578,6 +5701,8 @@ def _lotustvresolve(local_id):
                 or parts.path != '/live/%s.m3u8' % m.group(1) \
                 or 'auth_key=' not in parts.query:
             return ('', {})
+        _lotustv_cache[0] = _lt.time() + 300
+        _lotustv_cache[1] = url
         return (url, {'User-Agent': _batch8UA, 'Referer': 'https://www.lotustv.mo/'})
     except Exception:
         return ('', {})
@@ -5711,7 +5836,8 @@ def _mgtvresolve(local_id):
 # 央视组：CCTV/CGTN/剧场/CETV/国学；卫视组：各省卫视
 _YSP_CCTV_IDS = set(r[0] for r in _ysp_CHANNELS
                     if '卫视' not in r[1])
-_YSP_WS_BACK = set()  # 卫视8台（湖南/北京/湖北/广西/重庆/深圳/四川/河北）直签403已删
+_YSP_WS_BACK = {'hnws', 'bjws', 'hbws', 'gxws', 'cqws', 'szws', 'scws', 'hbws2'}  # 卫视8台直签合并
+_YSP_DIRECT_IDS = _YSP_WS_BACK | {'cctv6', 'cctvfyjc', 'cctvdyjc', 'cctvhjjc', 'cetv1'}
 
 # 省级/地方模块登记：(前缀, 频道表, 现签函数)
 _XQ_MODULES = [
@@ -5798,7 +5924,7 @@ _XQ_LOCAL_IN_PROVINCIAL = {
 
 def _xq_group(key, name, grp):
     if key == 'ipanda':
-        return '央视频道20'
+        return '央视频道21'
     if '卫视' in name:
         return '卫视频道'
     if key in _XQ_PROVINCIAL:
@@ -5813,18 +5939,28 @@ def _xq_group(key, name, grp):
 _LOGOS = {'ysp:cctv1': 'https://wapx.cmvideo.cn/publish/poms/image/2201/057/821/202204010054_1626677671392_H32_1080.webp', 'ysp:cctv2': 'https://wapx.cmvideo.cn/publish/poms/image/5500/346/945/202205311432_1626678578843_H32_1080.webp', 'ysp:cctv3': 'https://wapx.cmvideo.cn/publish/poms/image/5500/212/864/202204010055_1626679244629_H32_1080.webp', 'ysp:cctv4': 'https://wapx.cmvideo.cn/publish/poms/image/5500/346/947/202204010054_1626679413842_H32_1080.webp', 'ysp:cctv5': 'https://wapx.cmvideo.cn/publish/poms/image/5500/516/171/202204010048_1626679603804_H32_1080.webp', 'ysp:cctv5p': 'https://wapx.cmvideo.cn/publish/poms/image/5500/516/288/202204010048_1626679712843_H32_1080.webp', 'ysp:cctv6': 'https://wapx.cmvideo.cn/publish/poms/image/5500/212/872/202204010054_1626679914432_H32_1080.webp', 'ysp:cctv7': 'https://wapx.cmvideo.cn/publish/poms/image/5501/083/622/202204010054_1626680119210_H32_1080.webp', 'ysp:cctv8': 'https://wapx.cmvideo.cn/publish/poms/image/5500/212/868/202204010049_1626677150014_H32_1080.webp', 'ysp:cctv9': 'https://wapx.cmvideo.cn/publish/poms/image/5501/083/624/202603081600_1772956792519_H32_1080.webp', 'ysp:cctv10': 'https://wapx.cmvideo.cn/publish/poms/image/5500/212/874/202204010054_1626677767922_H32_1080.webp', 'ysp:cctv11': 'https://wapx.cmvideo.cn/publish/poms/image/5500/988/610/202204010054_1626677922732_H32_1080.webp', 'ysp:cctv12': 'https://wapx.cmvideo.cn/publish/poms/image/5501/083/627/202204010053_1626678108629_H32_1080.webp', 'ysp:cctv13': 'https://wapx.cmvideo.cn/publish/poms/image/2202/208/864/202204010051_2202208864_H32_1080.webp', 'ysp:cctv14': 'https://wapx.cmvideo.cn/publish/poms/image/5500/212/875/202204010054_1626678147073_H32_1080.webp', 'ysp:cctv15': 'https://wapx.cmvideo.cn/publish/poms/image/5501/083/628/202204010054_1626678245130_H32_1080.webp', 'ysp:cctv16': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/CCTV16%E5%A5%A5%E6%9E%97%E5%8C%B9%E5%85%8B.png', 'ysp:cctv164k': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/CCTV16%204K.png', 'ysp:cctv17': 'https://wapx.cmvideo.cn/publish/poms/image/5501/083/631/202204010052_1626678428060_H32_1080.webp', 'ysp:cctv4k': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/CCTV4K%E8%B6%85%E9%AB%98%E6%B8%85.png', 'ysp:cctv8k': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/CCTV8K%E8%B6%85%E9%AB%98%E6%B8%85.png', 'ysp:cgtn': 'https://wapx.cmvideo.cn/publish/poms/image/2202/196/407/202204010052_1642124778350_H32_1080.webp', 'ysp:cgtnfy': 'https://wapx.cmvideo.cn/publish/poms/image/2200/179/324/202502251559_1740470371334_H32_1080.webp', 'ysp:cgtney': 'https://wapx.cmvideo.cn/publish/poms/image/2200/179/332/202502251558_1740470314603_H32_1080.webp', 'ysp:cgtnalby': 'https://wapx.cmvideo.cn/publish/poms/image/2200/179/303/202502251557_1740470230464_H32_1080.webp', 'ysp:cgtnxby': 'https://wapx.cmvideo.cn/publish/poms/image/2200/179/337/202502251600_1740470437874_H32_1080.webp', 'ysp:cgtnwyjl': 'https://wapx.cmvideo.cn/publish/poms/image/2200/179/356/202502251602_1740470541608_H32_1080.webp', 'ysp:cctvfyjc': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/CCTV%E9%A3%8E%E4%BA%91%E5%89%A7%E5%9C%BA.png', 'ysp:cctvdyjc': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/CCTV%E7%AC%AC%E4%B8%80%E5%89%A7%E5%9C%BA.png', 'ysp:cctvhjjc': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/CCTV%E6%80%80%E6%97%A7%E5%89%A7%E5%9C%BA.png', 'ysp:cetv1': 'https://wapx.cmvideo.cn/publish/poms/image/5910/022/150/202407181432_1721283631491_H32_1080.webp', 'ysp:bjws': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/306/202512091630_1765269008692_H32_1080.webp', 'ysp:hnws': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B9%96%E5%8D%97%E5%8D%AB%E8%A7%86.png', 'ysp:hbws': 'https://wapx.cmvideo.cn/publish/poms/image/5910/022/163/202501231715_1658138615859_H32_1080.webp', 'ysp:gxws': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E8%A5%BF%E5%8D%AB%E8%A7%86.png', 'ysp:cqws': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/305/202512021827_1658131240998_H32_1080.webp', 'ysp:szws': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B7%B1%E5%9C%B3%E5%8D%AB%E8%A7%86.png', 'ysp:scws': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%9B%9B%E5%B7%9D%E5%8D%AB%E8%A7%86.png', 'ysp:hbws2': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/316/202512310003_1766556161260_H32_1080.webp', 'anhui:anhui-ahwssx': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%89%E5%BE%BD%E5%8D%AB%E8%A7%86.png', 'jstv:jstv-1': 'https://wapx.cmvideo.cn/publish/poms/image/5500/199/408/202104022140_5100156802_H32_1080.webp', 'jstv:jstv-2': 'https://wapx.cmvideo.cn/publish/poms/image/5500/199/408/202104022140_5100156802_H32_1080.webp', 'kankanews:kankanews-1': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/185/202508040856_5100043384_H32_1080.webp', 'fjtv:province-665248966136664064': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/182/202507151427_1744624877917_H32_1080.webp', 'fjtv:province-665248523855695872': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/183/202507151427_1690875420570_H32_1080.webp', 'gdtv:43': 'https://wapx.cmvideo.cn/publish/poms/image/2202/428/795/202107191524_2202428795_H32_1080.webp', 'gdtv:51': 'https://wapx.cmvideo.cn/publish/poms/image/2200/322/852/202304081513_1677570739176_H32_1080.webp', 'gdtv:46': 'https://wapx.cmvideo.cn/publish/poms/image/2200/322/852/202304081513_1677570739176_H32_1080.webp', 'hnntv:13': 'https://wapx.cmvideo.cn/publish/poms/image/5910/022/165/202501231715_1658138869802_H32_1080.webp', 'hnntv:5': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/307/202512081329_1764320715088_H32_1080.webp', 'hntv:145': 'https://wapx.cmvideo.cn/publish/poms/image/5910/021/585/202304031400_1679994692427_H32_1080.webp', 'jxntv:satellite': 'https://wapx.cmvideo.cn/publish/poms/image/5910/021/492/202303201551_1658134104486_H32_1080.webp', 'gzstv:satellite': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%B4%B5%E5%B7%9E%E5%8D%AB%E8%A7%86.png', 'yunnan:satellite': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%BA%91%E5%8D%97%E5%8D%AB%E8%A7%86.png', 'shaanxi:satellite': 'https://wapx.cmvideo.cn/publish/poms/image/5910/020/475/202207191732_1658131370190_H32_1080.webp', 'shaanxi:nonglin': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/186/202508051621_1754370274934_H32_1080.webp', 'gansu:1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%94%98%E8%82%83%E5%8D%AB%E8%A7%86.png', 'qinghai:qhws': 'https://wapx.cmvideo.cn/publish/poms/image/5910/022/166/202501231715_1658138545016_H32_1080.webp', 'qinghai:amdo': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%89%E5%A4%9A%E5%8D%AB%E8%A7%86.png', 'ningxia:nxws': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/262/202510241641_1658131953051_H32_1080.webp', 'xizang:satellite': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%A5%BF%E8%97%8F%E5%8D%AB%E8%A7%86.png', 'xizang:tibetan': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%A5%BF%E8%97%8F%E8%97%8F%E8%AF%AD%E5%8D%AB%E8%A7%86.png', 'nmtv:satellite': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%86%85%E8%92%99%E5%8F%A4%E5%8D%AB%E8%A7%86.png', 'nmtv:mongolian-satellite': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%86%85%E8%92%99%E5%8F%A4%E8%92%99%E5%8F%A4%E8%AF%AD%E5%8D%AB%E8%A7%86.png', 'xinjiang:xjtv-1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%96%B0%E7%96%86%E5%8D%AB%E8%A7%86.png', 'tianjin:satellite': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%A4%A9%E6%B4%A5%E5%8D%AB%E8%A7%86.png', 'shanxi:satellite': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E8%A5%BF%E5%8D%AB%E8%A7%86.png', 'heilongjiang:hljws_own': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/409/202607031044_1782985894869_H32_1080.webp', 'jlntv:satellite': 'https://wapx.cmvideo.cn/publish/poms/image/5910/022/164/202501231715_1658138733016_H32_1080.webp', 'jlntv:yanbian': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%BB%B6%E8%BE%B9%E5%8D%AB%E8%A7%86.png', 'liaoning:c077b260424404846285cba1e1759280': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/198/202509221600_5101043014_H32_1080.webp', 'iqilu:sdtv': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E4%B8%9C%E5%8D%AB%E8%A7%86.png', 'cztv:cztv-101': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B5%99%E6%B1%9F%E5%8D%AB%E8%A7%86.png', 'hkstv:hkstv-live': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%A6%99%E6%B8%AF%E5%8D%AB%E8%A7%86.png', 'lotustv:lotustv-live': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%BE%B3%E9%97%A8%E8%8E%B2%E8%8A%B1%E5%8D%AB%E8%A7%86.png', 'hntv:194': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%9B%BD%E5%AD%A6%E9%A2%91%E9%81%93.png', 'anhui:anhui-jjshtv': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%89%E5%BE%BD%E7%BB%8F%E6%B5%8E%E7%94%9F%E6%B4%BB.png', 'anhui:anhui-ystv': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%89%E5%BE%BD%E5%BD%B1%E8%A7%86.png', 'anhui:anhui-ggtv': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%89%E5%BE%BD%E5%85%AC%E5%85%B1.png', 'anhui:anhui-nykjtv': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%89%E5%BE%BD%E5%86%9C%E4%B8%9A%E7%A7%91%E6%95%99.png', 'anhui:anhui-zytytv': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%89%E5%BE%BD%E7%BB%BC%E8%89%BA%E4%BD%93%E8%82%B2.png', 'anhui:anhui-gjtv': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%89%E5%BE%BD%E5%9B%BD%E9%99%85.png', 'jstv:jstv-3': 'https://wapx.cmvideo.cn/publish/poms/image/5500/260/508/202104022138_5100186409_H32_1080.webp', 'jstv:jstv-4': 'https://wapx.cmvideo.cn/publish/poms/image/5500/260/513/202104022039_5100186420_H32_1080.webp', 'jstv:jstv-5': 'https://wapx.cmvideo.cn/publish/poms/image/5500/260/517/202104022138_5100186424_H32_1080.webp', 'jstv:jstv-6': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E8%8B%8F%E6%96%B0%E9%97%BB.png', 'jstv:jstv-7': 'https://wapx.cmvideo.cn/publish/poms/image/5500/287/493/202104022139_5101012819_H32_1080.webp', 'jstv:jstv-8': 'https://wapx.cmvideo.cn/publish/poms/image/5500/260/554/202104022139_5100186459_H32_1080.webp', 'jstv:jstv-9': 'https://wapx.cmvideo.cn/publish/poms/image/5500/260/553/202104022139_5100186455_H32_1080.webp', 'jstv:jstv-10': 'https://wapx.cmvideo.cn/publish/poms/image/5500/260/577/202104022139_5100186482_H32_1080.webp', 'kankanews:kankanews-2': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/325/202512311824_5100001716_H32_1080.webp', 'kankanews:kankanews-11': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%AD%94%E9%83%BD%E7%9C%BC.png', 'kankanews:kankanews-5': 'https://wapx.cmvideo.cn/publish/poms/image/2201/008/312/202209271630_2201008312_H32_1080.webp', 'kankanews:kankanews-12': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%96%B0%E7%BA%AA%E5%AE%9E.png', 'kankanews:kankanews-10': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%BA%94%E6%98%9F%E4%BD%93%E8%82%B2.png', 'kankanews:kankanews-4': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%B8%8A%E6%B5%B7%E9%83%BD%E5%B8%82.png', 'kankanews:kankanews-9': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%93%88%E5%93%88%E7%82%AB%E5%8A%A8.png', 'fjtv:province-665248990102917120': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%A6%8F%E5%BB%BA%E7%BB%BC%E5%90%88.png', 'fjtv:province-665248914378952704': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%A6%8F%E5%BB%BA%E6%96%B0%E9%97%BB.png', 'fjtv:province-665248752898248704': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%A6%8F%E5%BB%BA%E6%96%87%E6%97%85%E4%BD%93%E8%82%B2.png', 'fjtv:province-665248553475870720': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%A6%8F%E5%BB%BA%E5%B0%91%E5%84%BF.png', 'gdtv:44': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/410/202607031111_1782985700437_H32_1080.webp', 'gdtv:45': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E4%B8%9C%E6%96%B0%E9%97%BB.png', 'gdtv:48': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E4%B8%9C%E6%B0%91%E7%94%9F.png', 'gdtv:47': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E4%B8%9C%E4%BD%93%E8%82%B2.png', 'gdtv:53': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E4%B8%9C%E5%BD%B1%E8%A7%86.png', 'gdtv:16': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E4%B8%9C4K%E8%B6%85%E9%AB%98%E6%B8%85.png', 'gdtv:54': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E4%B8%9C%E5%B0%91%E5%84%BF.png', 'gdtv:66': 'https://wapx.cmvideo.cn/publish/poms/image/2206/172/388/202304101530_2206172388_H32_1080.webp', 'gdtv:15': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B2%AD%E5%8D%97%E6%88%8F%E6%9B%B2.png', 'gdtv:74': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E4%B8%9C%E7%A7%BB%E5%8A%A8.png', 'gdtv:100': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E4%B8%9C%E5%8F%B0%E7%BB%8F%E5%85%B8%E5%89%A7.png', 'gdtv:94': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E4%B8%9C%E7%BA%AA%E5%BD%95%E7%89%87.png', 'gdtv:99': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E4%B8%9C%E5%81%A5%E5%BA%B7.png', 'gdtv:102': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/GRTN%E7%94%9F%E6%B4%BB.png', 'hnntv:1': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/324/202605111850_1778496560868_H32_1080.webp', 'hnntv:3': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/326/202605111901_1778497030792_H32_1080.webp', 'hnntv:4': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/323/202605111613_1778233391251_H32_1080.webp', 'hnntv:6': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/329/202605111613_1778233282865_H32_1080.webp', 'hnntv:7': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/328/202605111614_1778232654695_H32_1080.webp', 'hntv:149': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B2%B3%E5%8D%97%E6%96%B0%E9%97%BB.png', 'hntv:141': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B2%B3%E5%8D%97%E9%83%BD%E5%B8%82.png', 'hntv:146': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B2%B3%E5%8D%97%E6%B0%91%E7%94%9F.png', 'hntv:147': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B2%B3%E5%8D%97%E6%B3%95%E6%B2%BB.png', 'hntv:151': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B2%B3%E5%8D%97%E5%85%AC%E5%85%B1.png', 'hntv:152': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B2%B3%E5%8D%97%E4%B9%A1%E6%9D%91.png', 'hntv:148': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B2%B3%E5%8D%97%E7%94%B5%E8%A7%86%E5%89%A7.png', 'hntv:154': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/344/202604101045_1774936529944_H32_1080.webp', 'hntv:155': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%96%87%E7%89%A9%E5%AE%9D%E5%BA%93.png', 'hntv:156': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/201/202509251348_1758698474363_H32_1080.webp', 'hntv:157': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%9D%9B%E5%BD%A9%E4%B8%AD%E5%8E%9F.png', 'jxntv:city': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E8%A5%BF%E9%83%BD%E5%B8%82.png', 'jxntv:economy-life': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E8%A5%BF%E7%BB%8F%E6%B5%8E%E7%94%9F%E6%B4%BB.png', 'jxntv:public-agriculture': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E8%A5%BF%E5%85%AC%E5%85%B1%E5%86%9C%E4%B8%9A.png', 'jxntv:kids': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E8%A5%BF%E5%B0%91%E5%84%BF.png', 'jxntv:news': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E8%A5%BF%E6%96%B0%E9%97%BB.png', 'jxntv:mobile': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E8%A5%BF%E7%A7%BB%E5%8A%A8%E7%94%B5%E8%A7%86.png', 'jxntv:ceramics': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E8%A5%BF%E9%99%B6%E7%93%B7.png', 'chongqing:6': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/CQTV%E6%96%B0%E9%97%BB.png', 'gzstv:public': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%B4%B5%E5%B7%9E%E5%85%AC%E5%85%B1.png', 'gzstv:film-arts': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%B4%B5%E5%B7%9E%E5%BD%B1%E8%A7%86%E6%96%87%E8%89%BA.png', 'gzstv:life': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%B4%B5%E5%B7%9E%E5%A4%A7%E4%BC%97%E7%94%9F%E6%B4%BB.png', 'gzstv:eco-rural': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%B4%B5%E5%B7%9E%E7%94%9F%E6%80%81%E4%B9%A1%E6%9D%91.png', 'gzstv:science-health': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%B4%B5%E5%B7%9E%E7%A7%91%E6%95%99%E5%81%A5%E5%BA%B7.png', 'gzstv:economy': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%B4%B5%E5%B7%9E%E7%BB%8F%E6%B5%8E.png', 'gzstv:mobile': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%B4%B5%E5%B7%9E%E7%A7%BB%E5%8A%A8%E7%94%B5%E8%A7%86.png', 'yunnan:urban': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%BA%91%E5%8D%97%E9%83%BD%E5%B8%82.png', 'yunnan:travel': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%BA%91%E5%8D%97%E5%BA%B7%E6%97%85.png', 'yunnan:lancang': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%BE%9C%E6%B9%84%E5%9B%BD%E9%99%85.png', 'shaanxi:news': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/187/202512011439_1764571160925_H32_1080.webp', 'shaanxi:urban': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/190/202508051746_1754371284700_H32_1080.webp', 'shaanxi:silver': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/191/202508051746_1754371397446_H32_1080.webp', 'shaanxi:qinqiang': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/188/202508051741_1754370560985_H32_1080.webp', 'shaanxi:sports': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/189/202512011438_1764571080735_H32_1080.webp', 'shaanxi:mobile': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%99%95%E8%A5%BF%E7%A7%BB%E5%8A%A8%E7%94%B5%E8%A7%86.png', 'gansu:2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%94%98%E8%82%83%E6%96%87%E5%8C%96%E5%BD%B1%E8%A7%86.png', 'gansu:3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%94%98%E8%82%83%E7%A7%BB%E5%8A%A8%E7%94%B5%E8%A7%86.png', 'gansu:4': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%94%98%E8%82%83%E5%B0%91%E5%84%BF.png', 'gansu:5': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%94%98%E8%82%83%E7%A7%91%E6%95%99.png', 'gansu:6': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%94%98%E8%82%83%E5%85%AC%E5%85%B1%E5%BA%94%E6%80%A5.png', 'qinghai:qhsh': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%9D%92%E6%B5%B7%E7%BB%8F%E6%B5%8E%E7%94%9F%E6%B4%BB.png', 'qinghai:qhds': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%9D%92%E6%B5%B7%E9%83%BD%E5%B8%82.png', 'ningxia:nxgg': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%81%E5%A4%8F%E5%85%AC%E5%85%B1.png', 'ningxia:nxwl': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%81%E5%A4%8F%E6%96%87%E6%97%85.png', 'xizang:film': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%A5%BF%E8%97%8F%E5%BD%B1%E8%A7%86%E6%96%87%E5%8C%96.png', 'nmtv:news': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%86%85%E8%92%99%E5%8F%A4%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'nmtv:economy': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%86%85%E8%92%99%E5%8F%A4%E7%BB%8F%E6%B5%8E%E7%94%9F%E6%B4%BB.png', 'nmtv:kids': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%86%85%E8%92%99%E5%8F%A4%E5%B0%91%E5%84%BF.png', 'nmtv:culture': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%86%85%E8%92%99%E5%8F%A4%E6%96%87%E4%BD%93%E5%A8%B1%E4%B9%90.png', 'nmtv:agriculture': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%86%85%E8%92%99%E5%8F%A4%E5%86%9C%E7%89%A7.png', 'nmtv:mongolian-culture': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%86%85%E8%92%99%E5%8F%A4%E8%92%99%E5%8F%A4%E8%AF%AD%E6%96%87%E5%8C%96%E9%A2%91%E9%81%93.png', 'xinjiang:xjtv-2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%BB%B4%E5%90%BE%E5%B0%94%E8%AF%AD%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'xinjiang:xjtv-3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%93%88%E8%90%A8%E5%85%8B%E8%AF%AD%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'xinjiang:xjtv-4': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%96%B0%E7%96%86%E6%B1%89%E8%AF%AD%E7%BB%BC%E8%89%BA.png', 'xinjiang:xjtv-5': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%BB%B4%E5%90%BE%E5%B0%94%E8%AF%AD%E5%BD%B1%E8%A7%86.png', 'xinjiang:xjtv-7': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%96%B0%E7%96%86%E4%BD%93%E8%82%B2%E5%81%A5%E5%BA%B7.png', 'xinjiang:xjtv-8': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%96%B0%E7%96%86%E5%B0%91%E5%84%BF.png', 'tianjin:news': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%A4%A9%E6%B4%A5%E6%96%B0%E9%97%BB.png', 'tianjin:arts': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%A4%A9%E6%B4%A5%E6%96%87%E8%89%BA.png', 'tianjin:film': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%A4%A9%E6%B4%A5%E5%BD%B1%E8%A7%86.png', 'tianjin:city': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%A4%A9%E6%B4%A5%E9%83%BD%E5%B8%82.png', 'tianjin:sports': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%A4%A9%E6%B4%A5%E4%BD%93%E8%82%B2.png', 'tianjin:education': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%A4%A9%E6%B4%A5%E6%95%99%E8%82%B2.png', 'shanxi:huanghe': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%BB%84%E6%B2%B3%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'shanxi:economy-tech': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E8%A5%BF%E7%BB%8F%E6%B5%8E%E4%B8%8E%E7%A7%91%E6%8A%80.png', 'shanxi:film': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E8%A5%BF%E5%BD%B1%E8%A7%86.png', 'shanxi:society-law': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E8%A5%BF%E7%A4%BE%E4%BC%9A%E4%B8%8E%E6%B3%95%E6%B2%BB.png', 'shanxi:culture-sports-life': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E8%A5%BF%E6%96%87%E4%BD%93%E7%94%9F%E6%B4%BB.png', 'heilongjiang:dushi_hd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%BB%91%E9%BE%99%E6%B1%9F%E9%83%BD%E5%B8%82.png', 'heilongjiang:hljxw_hd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%BB%91%E9%BE%99%E6%B1%9F%E6%96%B0%E9%97%BB%E6%B3%95%E6%B2%BB.png', 'heilongjiang:hljwy_hd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%BB%91%E9%BE%99%E6%B1%9F%E6%96%87%E4%BD%93.png', 'heilongjiang:hljse_hd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%BB%91%E9%BE%99%E6%B1%9F%E5%B0%91%E5%84%BF.png', 'heilongjiang:hljys_hd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%BB%91%E9%BE%99%E6%B1%9F%E5%BD%B1%E8%A7%86.png', 'heilongjiang:hljgg_hd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%BB%91%E9%BE%99%E6%B1%9F%E5%86%9C%E4%B8%9A%E7%A7%91%E6%95%99.png', 'jlntv:city': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/523/202610192016_1792143352629_H32_1080.webp', 'jlntv:life': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/519/202610192014_1792143470836_H32_1080.webp', 'jlntv:movies': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/522/202610192016_1792143524269_H32_1080.webp', 'jlntv:rural': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/521/202610192015_1792143300342_H32_1080.webp', 'jlntv:variety-culture': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/520/202610192015_1792143556302_H32_1080.webp', 'jlntv:jilin-city': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%90%89%E6%9E%97%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'liaoning:10d3de0d03c62e85a1a281bbde8b6952': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%BE%BD%E5%AE%81%E9%83%BD%E5%B8%82.png', 'liaoning:918510749a0f319ec12ff695b1c95230': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%BE%BD%E5%AE%81%E5%BD%B1%E8%A7%86%E5%89%A7.png', 'liaoning:078ce87dcf5384d51e4655cb962fda18': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%BE%BD%E5%AE%81%E7%94%9F%E6%B4%BB.png', 'liaoning:e0bb9a7fd9afa954658bc50d0681cd49': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%BE%BD%E5%AE%81%E4%BD%93%E8%82%B2%E4%BC%91%E9%97%B2.png', 'liaoning:8e95535378bd3e5f7494bc23ab1cb117': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%BE%BD%E5%AE%81%E5%8C%97%E6%96%B9.png', 'liaoning:7ff8ce0d226f2eb92e332be0cb13b406': 'https://fastly.jsdelivr.net/gh/fanmingming/live@main/tv/%E6%96%B0%E5%8A%A8%E6%BC%AB.png', 'liaoning:7e29bde4f41ca08642b7fc3ce4eb1ae4': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%B6%E5%BA%AD%E7%90%86%E8%B4%A2.png', 'liaoning:d447fcc472f14c7f14872d4e26b12d8f': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B2%88%E9%98%B3%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'liaoning:eaecc3f39a6e94f2ac6197c229b4cd6b': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B2%88%E9%98%B3%E7%BB%8F%E6%B5%8E.png', 'liaoning:acb1a5713531ac7feb7836b1b4db442c': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B2%88%E9%98%B3%E5%85%AC%E5%85%B1.png', 'iqilu:qlpd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%BD%90%E9%B2%81%E9%A2%91%E9%81%93.png', 'iqilu:ggpd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E4%B8%9C%E6%96%B0%E9%97%BB.png', 'iqilu:typd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E4%B8%9C%E4%BD%93%E8%82%B2%E4%BC%91%E9%97%B2.png', 'iqilu:shpd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E4%B8%9C%E7%94%9F%E6%B4%BB.png', 'iqilu:zypd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E4%B8%9C%E7%BB%BC%E8%89%BA.png', 'iqilu:nkpd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E4%B8%9C%E5%86%9C%E7%A7%91.png', 'iqilu:yspd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E4%B8%9C%E6%96%87%E6%97%85.png', 'iqilu:sepd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B1%B1%E4%B8%9C%E5%B0%91%E5%84%BF.png', 'cztv:cztv-102': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%92%B1%E6%B1%9F%E9%83%BD%E5%B8%82.png', 'cztv:cztv-103': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B5%99%E6%B1%9F%E7%BB%8F%E6%B5%8E%E7%94%9F%E6%B4%BB.png', 'cztv:cztv-104': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B5%99%E6%B1%9F%E6%95%99%E7%A7%91%E5%BD%B1%E8%A7%86.png', 'cztv:cztv-106': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B5%99%E6%B1%9F%E6%B0%91%E7%94%9F%E4%BC%91%E9%97%B2.png', 'cztv:cztv-107': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B5%99%E6%B1%9F%E6%96%B0%E9%97%BB.png', 'cztv:cztv-108': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B5%99%E6%B1%9F%E5%B0%91%E5%84%BF.png', 'cztv:cztv-110': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B5%99%E6%B1%9F%E5%9B%BD%E9%99%85.png', 'cztv:cztv-112': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%B9%8B%E6%B1%9F%E7%BA%AA%E5%BD%95.png', 'fengshows:fengshows-info': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%87%A4%E5%87%B0%E8%B5%84%E8%AE%AF.png', 'fengshows:fengshows-chinese': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%87%A4%E5%87%B0%E4%B8%AD%E6%96%87.png', 'fengshows:fengshows-hongkong': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%87%A4%E5%87%B0%E9%A6%99%E6%B8%AF.png', 'tdm:tdm-ctvp': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%BE%B3%E8%A7%86%E6%BE%B3%E9%97%A8.png', 'tdm:tdm-ptvp': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%BE%B3%E8%A7%86%E8%91%A1%E6%96%87.png', 'tdm:tdm-sports': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%BE%B3%E9%97%A8%E4%BD%93%E8%82%B2.png', 'tdm:tdm-info': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%BE%B3%E9%97%A8%E8%B5%84%E8%AE%AF.png', 'tdm:tdm-variety': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%BE%B3%E9%97%A8%E7%BB%BC%E8%89%BA.png', 'tdm:tdm-satellite': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%BE%B3%E9%97%A8-Macau.png', 'mgtv:mgtv-287': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%87%91%E9%B9%B0%E5%8D%A1%E9%80%9A.png', 'mgtv:mgtv-280': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B9%96%E5%8D%97%E7%BB%8F%E8%A7%86.png', 'mgtv:mgtv-344': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B9%96%E5%8D%97%E5%A8%B1%E4%B9%90.png', 'mgtv:mgtv-221': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B9%96%E5%8D%97%E7%94%B5%E5%BD%B1.png', 'mgtv:mgtv-346': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B9%96%E5%8D%97%E9%83%BD%E5%B8%82.png', 'mgtv:mgtv-484': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B9%96%E5%8D%97%E7%94%B5%E8%A7%86%E5%89%A7.png', 'mgtv:mgtv-316': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%87%91%E9%B9%B0%E7%BA%AA%E5%AE%9E.png', 'mgtv:mgtv-261': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B9%96%E5%8D%97%E7%88%B1%E6%99%9A.png', 'mgtv:mgtv-229': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B9%96%E5%8D%97%E5%9B%BD%E9%99%85.png', 'mgtv:mgtv-218': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/317/202512290851_1766567876635_H32_1080.webp', 'mgtv:mgtv-269': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%95%BF%E6%B2%99%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'mgtv:mgtv-254': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%95%BF%E6%B2%99%E6%94%BF%E6%B3%95.png', 'zj:nb1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%81%E6%B3%A2%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'zj:nb2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%81%E6%B3%A2%E7%BB%8F%E6%B5%8E%E7%94%9F%E6%B4%BB.png', 'zj:nb3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%81%E6%B3%A2%E9%83%BD%E5%B8%82%E6%96%87%E4%BD%93.png', 'zj:nb4': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%81%E6%B3%A2%E5%BD%B1%E8%A7%86%E5%89%A7.png', 'zj:tz1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%A4%A9%E5%8F%B0%E5%92%8C%E5%90%88%E9%A2%91%E9%81%93.png', 'zj:hz1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%9D%AD%E5%B7%9E%E7%BB%BC%E5%90%88.png', 'zj:hz2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%A5%BF%E6%B9%96%E6%98%8E%E7%8F%A0.png', 'zj:hz3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%9D%AD%E5%B7%9E%E7%94%9F%E6%B4%BB.png', 'zj:hz4': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%9D%AD%E5%B7%9E%E5%BD%B1%E8%A7%86.png', 'zj:hz5': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%9D%AD%E5%B7%9E%E9%9D%92%E5%B0%91%E4%BD%93%E8%82%B2.png', 'zj:jx1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%98%89%E5%85%B4%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'zj:jx2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%98%89%E5%85%B4%E6%96%87%E5%8C%96%E5%BD%B1%E8%A7%86.png', 'zj:jx3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%98%89%E5%85%B4%E5%85%AC%E5%85%B1%E9%A2%91%E9%81%93.png', 'zj:sx1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%BB%8D%E5%85%B4%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'zj:sx2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%BB%8D%E5%85%B4%E5%85%AC%E5%85%B1.png', 'zj:sx3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%BB%8D%E5%85%B4%E6%96%87%E5%8C%96%E5%BD%B1%E8%A7%86.png', 'zj:zj1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%B8%9C%E9%98%B3%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'zj:zj2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%A1%A2%E6%B1%9F%E7%BB%BC%E5%90%88.png', 'zj:zj3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E5%B1%B1%E7%94%B5%E8%A7%86%E4%B8%80%E5%A5%97.png', 'njtv:njtv-1': 'https://wapx.cmvideo.cn/publish/poms/image/5910/021/863/202307121521_1689144372702_H32_1080.webp', 'njtv:njtv-2': 'https://wapx.cmvideo.cn/publish/poms/image/5910/021/865/202307121700_1689146730747_H32_1080.webp', 'njtv:njtv-3': 'https://wapx.cmvideo.cn/publish/poms/image/5910/021/864/202307121658_1689146948769_H32_1080.webp', 'njtv:njtv-4': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%8D%97%E4%BA%AC%E6%96%87%E6%97%85%E7%BA%AA%E5%BD%95.png', 'nantong:nantong-1': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/178/202506121842_1749617000499_H32_1080.webp', 'nantong:nantong-2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%8D%97%E9%80%9A%E7%A4%BE%E6%95%99.png', 'nantong:nantong-3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%8D%97%E9%80%9A%E5%85%AC%E5%85%B1.png', 'wuxi:wuxi-news': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%97%A0%E9%94%A1%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'wuxi:wuxi-ent': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%97%A0%E9%94%A1%E5%A8%B1%E4%B9%90.png', 'wuxi:wuxi-city': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%97%A0%E9%94%A1%E9%83%BD%E5%B8%82%E8%B5%84%E8%AE%AF.png', 'wuxi:wuxi-life': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%97%A0%E9%94%A1%E7%94%9F%E6%B4%BB.png', 'wuxi:wuxi-economy': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%97%A0%E9%94%A1%E7%BB%8F%E6%B5%8E.png', 'yangzhou:yangzhou-235': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%89%AC%E5%B7%9E%E6%96%B0%E9%97%BB.png', 'yangzhou:yangzhou-291': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%89%AC%E5%B7%9E%E6%B0%91%E7%94%9F.png', 'yangzhou:yangzhou-290': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E9%83%BD%E9%A2%91%E9%81%93.png', 'yangzhou:yangzhou-292': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%82%97%E6%B1%9F%E9%A2%91%E9%81%93.png', 'yancheng:yancheng-1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%9B%90%E5%9F%8E%E7%94%B5%E8%A7%86%E4%B8%80%E5%A5%97.png', 'yancheng:yancheng-2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%9B%90%E5%9F%8E%E7%94%B5%E8%A7%86%E4%BA%8C%E5%A5%97.png', 'fjtv:xiamen-16': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%8E%A6%E8%A7%86%E4%B8%80%E5%A5%97.png', 'fjtv:xiamen-17': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%8E%A6%E8%A7%86%E4%BA%8C%E5%A5%97.png', 'fjtv:xiamen-18': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%8E%A6%E8%A7%86%E4%B8%89%E5%A5%97.png', 'fjtv:fuzhou-1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%A6%8F%E5%B7%9E%E7%BB%BC%E5%90%88.png', 'fjtv:fuzhou-3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%A6%8F%E5%B7%9E%E7%94%9F%E6%B4%BB.png', 'fjtv:fuzhou-4': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%A6%8F%E5%B7%9E%E5%B0%91%E5%84%BF.png', 'fjtv:city-727572738755977216': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B3%89%E5%B7%9E%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'fjtv:city-727213694589505536': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%8E%86%E7%94%B0%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'fjtv:city-727213159174017024': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%81%E5%BE%B7%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'ningde:20': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%81%E5%BE%B7%E6%96%87%E5%8C%96%E6%97%85%E6%B8%B8.png', 'putian:5': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%8E%86%E7%94%B0%E6%96%87%E6%97%85%E7%94%9F%E6%B4%BB.png', 'putian:6': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%BB%99%E6%B8%B8%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'quanzhoucounty:jinjiang': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%99%8B%E6%B1%9F%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'quanzhoucounty:shishi': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%9F%B3%E7%8B%AE%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'quanzhouminnan:mny': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B3%89%E5%B7%9E%E9%97%BD%E5%8D%97%E8%AF%AD.png', 'jiangmen:1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B1%9F%E9%97%A8%E7%BB%BC%E5%90%88.png', 'meizhouhakka:1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%A2%85%E5%B7%9E%E5%AE%A2%E5%AE%B6%E7%94%9F%E6%B4%BB.png', 'chengdu:cdtv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%88%90%E9%83%BD%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'chengdu:cdtv2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%88%90%E9%83%BD%E7%BB%8F%E6%B5%8E%E8%B5%84%E8%AE%AF.png', 'chengdu:cdtv3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%88%90%E9%83%BD%E9%83%BD%E5%B8%82%E7%94%9F%E6%B4%BB.png', 'chengdu:cdtv4': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%88%90%E9%83%BD%E5%BD%B1%E8%A7%86%E6%96%87%E8%89%BA.png', 'chengdu:cdtv5': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%88%90%E9%83%BD%E5%85%AC%E5%85%B1.png', 'chengdu:cdtv6': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%88%90%E9%83%BD%E5%B0%91%E5%84%BF.png', 'chengdu:cdrcxf': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%88%90%E9%83%BD%E8%93%89%E5%9F%8E%E5%85%88%E9%94%8B.png', 'chengdu:jy': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%AE%80%E9%98%B3%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'chengdu:pz': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%BD%AD%E5%B7%9E%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'chengdu:qbj': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%9D%92%E7%99%BD%E6%B1%9F%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'chengdu:pj': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%92%B2%E6%B1%9F%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'chengdu:dy': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%A4%A7%E9%82%91%E7%BB%BC%E5%90%88.png', 'chengdu:jt': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%87%91%E5%A0%82%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'chengdu:ql': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%82%9B%E5%B4%83%E7%BB%BC%E5%90%88.png', 'chengdu:pd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%83%AB%E9%83%BD%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'chengdu:sl': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%8F%8C%E6%B5%81%E7%BB%BC%E5%90%88.png', 'chengdu:wj': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B8%A9%E6%B1%9F%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'chengdu:xd': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%96%B0%E9%83%BD%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'chengdu:ch': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%88%90%E5%8D%8E%E6%9C%89%E7%BA%BF%E7%94%B5%E8%A7%86.png', 'chengdu:wh': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%AD%A6%E4%BE%AF%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'chengdu:jn': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%87%91%E7%89%9B%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'chengdu:qy': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%9D%92%E7%BE%8A%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'chengdu:jj': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%94%A6%E6%B1%9F%E7%94%B5%E8%A7%86.png', 'chengdu:gx': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%88%90%E9%83%BD%E9%AB%98%E6%96%B0%E7%94%B5%E8%A7%86%E5%8F%B0.png', 'sichuancities:mytv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%BB%B5%E9%98%B3%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:lztv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B3%B8%E5%B7%9E%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:lztv3': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B3%B8%E5%B7%9E%E7%A7%91%E6%95%99%E7%94%9F%E6%B4%BB.png', 'sichuancities:sntv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%81%82%E5%AE%81%E7%BB%BC%E5%90%88.png', 'sichuancities:njtv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%86%85%E6%B1%9F%E7%BB%BC%E5%90%88.png', 'sichuancities:dztv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%BE%BE%E5%B7%9E%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:dztv2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%BE%BE%E5%B7%9E%E6%96%87%E5%8C%96%E7%94%9F%E6%B4%BB.png', 'sichuancities:tctv': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%BE%BE%E5%B7%9E%E9%80%9A%E5%B7%9D.png', 'sichuancities:bztv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B7%B4%E4%B8%AD%E7%BB%BC%E5%90%88.png', 'sichuancities:bztv2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B7%B4%E4%B8%AD%E6%96%87%E6%97%85%E7%94%9F%E6%B4%BB.png', 'sichuancities:gztv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%94%98%E5%AD%9C%E7%BB%BC%E5%90%88.png', 'sichuancities:abtv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%98%BF%E5%9D%9D%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:abtv2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%98%BF%E5%9D%9D%E8%97%8F%E8%AF%AD%E7%BB%BC%E5%90%88.png', 'sichuancities:gytv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E5%85%83%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:ybtv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%9C%E5%AE%BE%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:ybtv2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%AE%9C%E5%AE%BE%E7%A7%91%E6%95%99%E6%96%87%E6%97%85.png', 'sichuancities:lstv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%87%89%E5%B1%B1%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:lstv2': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%87%89%E5%B1%B1%E5%BD%9D%E8%AF%AD%E7%BB%BC%E5%90%88.png', 'sichuancities:yatv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%9B%85%E5%AE%89%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:lshantv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%B9%90%E5%B1%B1%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:mstv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%9C%89%E5%B1%B1%E7%BB%BC%E5%90%88.png', 'sichuancities:zytv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%B5%84%E9%98%B3%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:dytv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%BE%B7%E9%98%B3%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:pzhtv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%94%80%E6%9E%9D%E8%8A%B1%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'sichuancities:nctv1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%8D%97%E5%85%85%E7%BB%BC%E5%90%88.png', 'gztv:3001': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E5%B7%9E%E7%BB%BC%E5%90%88.png', 'gztv:3002': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E5%B7%9E%E6%96%B0%E9%97%BB.png', 'gztv:3003': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B9%BF%E5%B7%9E%E5%8D%97%E5%9B%BD%E9%83%BD%E5%B8%824K.png', 'yunnan:lincang': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%B8%B4%E6%B2%A7%E7%BB%BC%E5%90%88.png', 'yunnan:nujiang': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%80%92%E6%B1%9F%E7%BB%BC%E5%90%88.png', 'yunnan:zhaotong': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%98%AD%E9%80%9A%E7%BB%BC%E5%90%88.png', 'qinghai:geermu': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%A0%BC%E5%B0%94%E6%9C%A8%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'qinghai:haidong': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%B5%B7%E4%B8%9C%E7%BB%BC%E5%90%88%E9%A2%91%E9%81%93.png', 'nmtv:hohhot': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%91%BC%E5%92%8C%E6%B5%A9%E7%89%B9.png', 'nmtv:baotou': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%8C%85%E5%A4%B4.png', 'nmtv:wuhai': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%B9%8C%E6%B5%B7.png', 'nmtv:chifeng': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%B5%A4%E5%B3%B0.png', 'nmtv:hulunbuir': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%91%BC%E4%BC%A6%E8%B4%9D%E5%B0%94.png', 'nmtv:hinggan': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%85%B4%E5%AE%89%E7%9B%9F.png', 'nmtv:tongliao': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%80%9A%E8%BE%BD.png', 'nmtv:xilingol': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%94%A1%E6%9E%97%E9%83%AD%E5%8B%92.png', 'nmtv:ulanqab': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%B9%8C%E5%85%B0%E5%AF%9F%E5%B8%83.png', 'nmtv:ordos': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%84%82%E5%B0%94%E5%A4%9A%E6%96%AF.png', 'nmtv:bayannur': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%B7%B4%E5%BD%A6%E6%B7%96%E5%B0%94.png', 'nmtv:alxa': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%98%BF%E6%8B%89%E5%96%84.png', 'shanxi:taiyuan-1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%A4%AA%E5%8E%9F-1.png', 'shanxi:shuozhou-1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%9C%94%E5%B7%9E-1.png', 'shanxi:xinzhou-general': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%BF%BB%E5%B7%9E%E7%BB%BC%E5%90%88.png', 'shanxi:yangquan-news': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%98%B3%E6%B3%89%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'shanxi:lvliang-1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%90%95%E6%A2%81-1.png', 'shanxi:jinzhong-general': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%99%8B%E4%B8%AD%E7%BB%BC%E5%90%88.png', 'shanxi:changzhi-1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%95%BF%E6%B2%BB-1.png', 'shanxi:jincheng-news': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%99%8B%E5%9F%8E%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'shanxi:linfen-1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E4%B8%B4%E6%B1%BE-1.png', 'shanxi:yuncheng-1': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%BF%90%E5%9F%8E-1.png', 'jlntv:changchun': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%95%BF%E6%98%A5%E7%BB%BC%E5%90%88.png', 'jlntv:siping': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E5%9B%9B%E5%B9%B3%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'jlntv:liaoyuan': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E8%BE%BD%E6%BA%90%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'jlntv:tonghua': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%80%9A%E5%8C%96%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'jlntv:baishan': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%99%BD%E5%B1%B1%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'jlntv:baicheng': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E7%99%BD%E5%9F%8E%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'jlntv:songyuan': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E6%9D%BE%E5%8E%9F%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'shandongcounties:171-2': 'https://img11.iqilu.com/171/2019/12/04/fd4b8088a20fee0fe02b46c31c91e87c.png', 'shandongcounties:171-20': 'https://img11.iqilu.com/171/2019/12/04/fd4b8088a20fee0fe02b46c31c91e87c.png', 'shandongcounties:303-1': 'https://img11.iqilu.com/303/2020/12/11/86ce406556d6525424675b60522d6a59.jpg', 'shandongcounties:85-1': 'https://img11.iqilu.com/85/2019/09/20/b01e3a145ebb3bf45c3be7f6a5eb5563.jpg', 'shandongcounties:85-2': 'https://img11.iqilu.com/85/2019/11/04/16f811e37834aa6920557211b5bcdd03.jpg', 'shandongcounties:261-1': 'https://img11.iqilu.com/261/2020/11/09/ea53f6aaf20cf7b3523b5529e29f7b42.png', 'shandongcounties:257-1': 'https://img11.iqilu.com/257/2020/09/10/6a7387caf50497e50862030c58425164.jpg', 'shandongcounties:97-1': 'https://img11.iqilu.com/97/2022/04/28/f2df22ef9401d4e9a6317d8bce36541c.jpg', 'shandongcounties:97-2': 'https://img11.iqilu.com/97/2022/04/28/3ee219f867bd346f35efb27e60baf4b9.jpg', 'shandongcounties:221-2': 'https://img11.iqilu.com/221/2020/07/03/310871e97488d186fad037dc65d29ba0.jpg', 'shandongcounties:221-3': 'https://img11.iqilu.com/221/2020/07/03/bcd78e244fd15dbbc66fa96c4fc0d7ef.jpg', 'shandongcounties:305-1': 'https://img11.iqilu.com/305/2021/05/07/5a4752e61c5c2c074490119ceb0dc641.png', 'shandongcounties:305-3': 'https://img11.iqilu.com/305/2021/05/07/b2777021f2fa88dc90500d50b23b6b2d.png', 'shandongcounties:295-1': 'https://img11.iqilu.com/295/2020/12/09/1f6f501893b381654c79bcb53154e6c0.png', 'shandongcounties:253-1': 'https://img11.iqilu.com/253/2020/09/22/ba2ef2676fa90b581f6dc4f5e9d31000.png', 'shandongcounties:253-3': 'https://img11.iqilu.com/253/2020/09/22/ba2ef2676fa90b581f6dc4f5e9d31000.png', 'shandongcounties:45-4': 'https://img11.iqilu.com/45/2020/12/03/9e787f0b9f1d65902d147097f0a7afa1.jpg', 'shandongcounties:45-5': 'https://img11.iqilu.com/45/2020/12/03/5f1bb5b9b87534d0dcbc6981a55df34d.jpg', 'shandongcounties:101-1': 'https://img11.iqilu.com/101/2019/10/11/cac3a6d980a083b956f32af413efc02f.jpg', 'shandongcounties:101-6': 'https://img11.iqilu.com/101/2019/10/11/b1f16c2c98d409daeffcc3a220d9a736.jpg', 'shandongcounties:75-1': 'https://img11.litenews.cn/75/2026/10/20/cd5c803f1721417ab4d7e6371704105e.png', 'shandongcounties:75-2': 'https://img11.litenews.cn/75/2026/10/20/d4860405fc7547a0954a317bc8464d20.png', 'shandongcounties:17-8': 'https://img11.iqilu.com/17/2020/08/10/e731f9f2c66d3b403fa93de20bbe709e.jpg', 'shandongcounties:17-9': 'https://img11.iqilu.com/17/2019/09/04/246c68b34e5354cbcfb540ead9b79d15.jpg', 'shandongcounties:151-6': 'https://img11.iqilu.com/151/2019/12/12/94061cbdc6f8f2afe2a690340d67be19.jpg', 'shandongcounties:151-7': 'https://img11.iqilu.com/151/2019/12/12/f901bf72ce0667bc5bd6483fe8e9412d.jpg', 'shandongcounties:203-6': 'https://img11.iqilu.com/203/2020/07/11/ba94fb07621913c2b59bdb6273325e3e.png', 'shandongcounties:203-7': 'https://img11.iqilu.com/203/2020/07/11/c64adee3422bdfbc90167112d5502782.png', 'shandongcounties:233-1': 'https://img11.litenews.cn/233/2023/05/10/13ad441124b4fc66d3d0e57cc983e35e.png', 'shandongcounties:37-8': 'https://img11.iqilu.com/37/2020/09/07/a4fbb22f6fc7e0b4c7da05c43833d5bd.png', 'shandongcounties:209-1': 'https://img11.iqilu.com/209/2020/11/02/b960796a49126b27b1caa3abfcea243c.jpg', 'shandongcounties:243-1': 'https://img11.iqilu.com/243/2020/05/28/8ab306737cde382909862430af226a7a.jpg', 'shandongcounties:103-2': 'https://img11.iqilu.com/103/2019/11/28/e920129c09d677aefd403e272d379d70.jpg', 'shandongcounties:537-1': 'https://img11.litenews.cn/537/2025/09/22/1cc35a10c39141969abeaa0a4a748d2b.png', 'shandongcounties:537-3': 'https://img11.litenews.cn/537/2025/09/22/71f4e38ba08f47ec8b04a15439db5b96.png', 'shandongcounties:537-7': 'https://img11.litenews.cn/537/2025/09/22/4fcb1cf8edc84b9e90a75903f2961747.png', 'shandongcounties:237-1': 'https://img11.iqilu.com/237/2020/05/14/ca1aa64d991317572d915590b6ee60c0.png', 'shandongcounties:237-5': 'https://img11.iqilu.com/237/2020/05/14/c5a150ff636020e45e4fe7ecf9ae106e.png', 'shandongcounties:281-1': 'https://img11.litenews.cn/281/2023/07/26/a85175f364fcc6bb79e3ed12e9ea9a7b.jpg', 'shandongcounties:189-4': 'https://img11.iqilu.com/189/2020/05/22/14bbb5e1f3c097119bb31e4b42ba035a.jpg', 'shandongcounties:189-5': 'https://img11.iqilu.com/189/2020/05/22/c484fc67fc8210e2e23416b32c901b5e.jpg', 'shandongcounties:175-1': 'https://img11.iqilu.com/175/2021/04/22/c2b48fd7e114905ce8ca97a56236ac5f.png', 'shandongcounties:57-1': 'https://img11.iqilu.com/57/2020/04/02/d2f122979640616e5b3e56a28bc5ba3f.png', 'shandongcounties:57-2': 'https://img11.iqilu.com/57/2020/04/02/a2ae029ad7a3ed35bb0dc8d2353fb374.png', 'shandongcounties:241-4': 'https://img11.iqilu.com/241/2020/06/16/e5944e5e1a026c9f44e8602db7981268.png', 'shandongcounties:241-7': 'https://img11.iqilu.com/241/2020/06/16/e5944e5e1a026c9f44e8602db7981268.png', 'shandongcounties:239-1': 'https://img11.iqilu.com/239/2021/03/18/2c85f04cee479849df3f9681d1892155.png', 'shandongcounties:55-2': 'https://img11.iqilu.com/55/2019/08/14/eb2df86cac178b0f56a65c579c9f3c07.jpg', 'shandongcounties:55-4': 'https://img11.iqilu.com/55/2022/09/27/f6cf264a2f0ef068908f7eb25c252ff8.jpg', 'shandongcounties:255-1': 'https://img11.iqilu.com/255/2020/09/11/f0f09708823f26f18ed265505a8b8e8d.png', 'shandongcounties:635-1': 'https://img11.litenews.cn/635/2023/06/16/10eb8ca7a9579564d19e8da968f5301e.png', 'shandongcounties:635-5': 'https://img11.litenews.cn/635/2023/06/16/70b2c2cbfc6335a1f290d26993645f05.png', 'shandongcounties:635-7': 'https://img11.litenews.cn/635/2023/06/16/7dc04489203121086323a1002652354f.png', 'shandongcounties:635-9': 'https://img11.litenews.cn/635/2023/06/16/52d093b6da5aa768021280c51decff50.png', 'shandongcounties:285-1': 'https://img11.iqilu.com/285/2020/10/21/d2e9df1db61354b0a31ce77584188a16.jpg', 'shandongcounties:127-17': 'https://img11.iqilu.com/127/2020/04/07/a3bec6ca8416f29cfb77093bb81bef54.png', 'shandongcounties:421-14': 'https://img11.iqilu.com/421/2022/09/26/43ddf0d03c3d51602cc981f214ef0ddf.jpeg', 'shandongcounties:199-1': 'https://img11.iqilu.com/199/2020/04/28/1c96cd9c400393fb54b82e21c6f8676d.jpg', 'shandongcounties:115-23': 'https://img11.iqilu.com/115/2020/04/17/e1074de915f68092198eaf851edd20e9.jpg', 'shandongcounties:115-25': 'https://img11.iqilu.com/115/2021/11/22/d502a170c690601477ac32e836db60f7.jpg', 'shandongcounties:279-1': 'https://img11.litenews.cn/279/2024/12/30/96f484ae3d1bbd760b9ba98b3bf24668.jpg', 'shandongcounties:279-3': 'https://img11.litenews.cn/279/2024/03/22/9175f37ef265f2220bf4b4ac278336e1.png', 'shandongcounties:137-3': 'https://img11.iqilu.com/137/2019/10/29/3e8ff94691a06f9b9dccc9c0f9ef0c5f.jpg', 'shandongcounties:137-4': 'https://img11.iqilu.com/137/2019/10/29/50179260359a51bb7c2da20aed87a036.jpg', 'shandongcounties:71-24': 'https://img11.iqilu.com/71/2021/04/18/016dce0ffb08811432ccde33ec6118c8.jpg', 'shandongcounties:71-38': 'https://img11.iqilu.com/71/2021/04/18/016dce0ffb08811432ccde33ec6118c8.jpg', 'shandongcounties:47-1': 'https://img11.iqilu.com/47/2022/12/05/2d76b52e06345d29703d7c31a0335fc4.png', 'shandongcounties:47-2': 'https://img11.iqilu.com/47/2022/12/05/40db1284d3d921756120d71f27921775.png', 'shandongcounties:205-39': 'https://img11.iqilu.com/205/2022/10/16/c707f013c7f42984f4bc76b98f42f570.png', 'shandongcounties:1-3': 'https://app.iqilu.com/public/upload/2019/06/12/c1563a7a4423ee69fc8ac6a4475f1084.jpg', 'shandongcounties:73-8': 'https://img11.iqilu.com/73/2019/10/28/01b9a482dad69c1438fdf43004a3f55c.jpg', 'shandongcounties:73-9': 'https://img11.iqilu.com/73/2019/10/28/4b3ee74f6156d7bffbb6d7cf1a9b40ae.jpg', 'shandongcounties:231-1': 'https://img11.iqilu.com/231/2020/04/09/4bdc5406a4ba168922e0c57dc45816fb.jpg', 'shandongcounties:231-3': 'https://img11.iqilu.com/231/2020/04/09/f177ef6e6b618fd085840b185a7fb125.jpg', 'shandongcounties:13-1': 'https://img11.iqilu.com/13/2019/07/22/5b8aa4ab7981769f0e32017e8efdc8fc.png', 'shandongcounties:181-4': 'https://img11.iqilu.com/181/2020/04/08/7fddab13949d229dd7da516a5ef0e53a.jpg', 'shandongcounties:53-4': 'https://img11.iqilu.com/53/2019/11/05/3a37dd2d1c644e7d22083668095f04ec.jpg', 'shandongcounties:53-5': 'https://img11.iqilu.com/53/2019/11/05/7eadc253cdeb83765cc0619d543c8f31.jpg', 'shandongcounties:63-5': 'https://img11.iqilu.com/63/2019/10/22/ee1e4080c5e91c2291d0d97fa5972f59.png', 'shandongcounties:63-15': 'https://img11.iqilu.com/63/2019/10/22/c32cf58cfebc6f0c6f3a577da015f29c.png', 'shandongcounties:129-2': 'https://img11.iqilu.com/129/2019/10/17/3bc1df8c48a2bbb67ea8b6591b10648a.jpg', 'shandongcounties:129-4': 'https://img11.iqilu.com/129/2019/10/17/fb1c2f3edc7b66510242cdd5038ad43b.jpg', 'shandongcounties:273-1': 'https://img11.iqilu.com/273/2020/09/15/312889d23498e6ea20e925ebcca8132d.jpg', 'shandongcounties:273-3': 'https://img11.iqilu.com/273/2020/09/15/312889d23498e6ea20e925ebcca8132d.jpg', 'shandongcounties:301-1': 'https://img11.iqilu.com/301/2022/10/15/b65e52f8ae484da5af0c219f17948178.png', 'shandongcounties:117-5': 'https://img11.iqilu.com/117/2020/01/14/45c05e6539761ed14351947b342656a9.jpg', 'shandongcounties:117-6': 'https://img11.iqilu.com/117/2020/01/14/3e341326dd9cf5d2ab4ec237ed3a9b31.jpg', 'shandongcounties:89-1': 'https://img11.iqilu.com/89/2021/06/22/50ade81b4e4ae5626f182bac7d504e1b.png', 'shandongcounties:293-1': 'https://img11.iqilu.com/293/2020/11/05/96ad3aaf69d8b02f1ff4f3ae6b0b1035.png', 'shandongcounties:51-18': 'https://img11.iqilu.com/51/2020/10/21/00d70a938f389d57ff73f0a32fa095a7.jpg', 'shandongcounties:51-6': 'https://img11.iqilu.com/51/2020/10/21/7a8e9cead2c6b4b8fda6dfee8de5e73a.jpg', 'shandongcounties:123-1': 'https://img11.iqilu.com/123/2020/03/13/242cdc084f028417f3b231396b890e79.jpg', 'shandongcounties:123-7': 'https://img11.iqilu.com/123/2020/03/13/364336f843474d52af46361bc3d168eb.jpg', 'shandongcounties:187-9': 'https://img11.iqilu.com/187/2022/10/04/1dd7542be5181cb3b7dcbc9298005740.jpg', 'shandongcounties:187-11': 'https://img11.iqilu.com/187/2021/01/20/51351221cff29862755d6e84897c11d0.jpg', 'shandongcounties:157-1': 'https://img11.iqilu.com/157/2019/12/02/8142105cc5dee247146f502e5962db88.jpg', 'shandongcounties:157-3': 'https://img11.iqilu.com/157/2019/12/02/9510c7cc99c0e449a8266fc97557e018.jpg', 'shandongcounties:157-12': 'https://img11.iqilu.com/157/2019/12/02/fdaf92dd2ad9838cf3b1784b99c2886f.jpg', 'shandongcounties:213-5': 'https://img11.litenews.cn/213/2023/09/08/e357f887abeae5d417f9bdad12fe2982.png', 'shandongcounties:91-7': 'https://img11.iqilu.com/91/2019/09/23/b1ce271fdfe56bbf19903bab8fd5257f.jpg', 'shandongcounties:91-8': 'https://img11.iqilu.com/91/2019/09/23/78f22c7dfcdc0becef63d652450d7887.jpg', 'shandongcounties:77-10': 'https://img11.iqilu.com/77/2020/04/13/2be38427caccbfcdc66d942d13d01404.png', 'shandongcounties:77-11': 'https://img11.iqilu.com/77/2020/04/13/d8f9b0205fc23d1cda757345ccfe004d.png', 'shandongcounties:143-8': 'https://img11.iqilu.com/143/2019/12/04/b83105d67d795a22f10e9c5a2a4a70bd.jpg', 'shandongcounties:143-9': 'https://img11.iqilu.com/143/2019/12/04/92a8f8eee69d466928bdf95fa94e9306.jpg', 'shandongcounties:289-1': 'https://img11.iqilu.com/289/2020/11/13/3e6a590716f29be8f8f43d448a5d7cd8.jpg', 'shandongcounties:159-23': 'https://img11.iqilu.com/159/2021/12/08/1220317e6ab11c7d1ca8848ad4e44187.jpg', 'shandongcounties:159-27': 'https://img11.iqilu.com/159/2021/12/08/464ecab2bf54fe36e92471046607cda8.jpg', 'shandongcounties:299-10': 'https://img11.iqilu.com/299/2022/10/21/80b3944f40cada547249b8b7be835f3e.png', 'shandongcounties:299-12': 'https://img11.iqilu.com/299/2020/12/09/1a2f0d14de381981d77c149b649167e3.jpg', 'shandongcounties:201-1': 'https://img11.iqilu.com/201/2020/07/21/1a71813c745b988a54a087562aad5f3a.png', 'shandongcounties:147-1': 'https://img11.iqilu.com/147/2019/12/18/66453af311ed1ea8a1bdfabec4d40145.jpg', 'shandongcounties:147-17': 'https://img11.iqilu.com/147/2022/01/21/de7869a1982a2054835b4591e1421721.png', 'shandongcounties:191-1': 'https://img11.iqilu.com/191/2020/05/18/93e05cf96912049bc9ac5f9cd801e37f.png', 'shandongcounties:191-2': 'https://img11.iqilu.com/191/2020/05/18/93e05cf96912049bc9ac5f9cd801e37f.png', 'shandongcounties:145-1': 'https://img11.iqilu.com/145/2022/10/18/551742b29526d69ea3eeeef44bb0dc79.jpg', 'shandongcounties:145-2': 'https://img11.iqilu.com/145/2022/10/18/352a862dceb2fda3f271761ac2d267fe.jpg', 'shandongcounties:113-131': 'https://img11.litenews.cn/113/2024/08/19/1f07b4f5b8749820a9f59d010a3f8fed.jpg', 'shandongcounties:113-133': 'https://img11.litenews.cn/113/2024/08/19/1f07b4f5b8749820a9f59d010a3f8fed.jpg', 'shandongcounties:83-1': 'https://img11.iqilu.com/83/2019/09/16/6e02837c443df92d8a834485d9df323f.jpg', 'shandongcounties:83-2': 'https://img11.iqilu.com/83/2019/09/16/3ac28dcb76c5662f2d56fd42cd2891cd.jpg', 'shandongcounties:177-6': 'https://img11.iqilu.com/177/2020/01/01/5e3270a9bad58efbffd74af2b9142654.jpg', 'shandongcounties:177-7': 'https://img11.iqilu.com/177/2020/01/01/f296fc2db31f96d712896b94876cfaae.jpg', 'shandongcounties:345-4': 'https://img11.litenews.cn/345/2026/01/04/7e184390c81447e49d2822f8efe19bef.jpg', 'shandongcounties:345-14': 'https://img11.litenews.cn/345/2026/01/04/b5ea018c4cd144339e4bb6e4561d05ce.jpg', 'shandongcounties:41-119': 'https://img11.iqilu.com/41/2022/03/11/0c0b9317dc73563318f34394d6930953.png', 'shandongcounties:41-117': 'https://img11.iqilu.com/41/2022/03/11/0c0b9317dc73563318f34394d6930953.png', 'shandongcounties:105-4': 'https://img11.iqilu.com/105/2019/11/27/f523d212792fac8d2236470ee3b3eae2.jpg', 'shandongcounties:105-5': 'https://img11.iqilu.com/105/2019/11/27/ab74ba3dbe9402bda353df438808e21a.jpg', 'shandongcounties:167-3': 'https://img11.iqilu.com/167/2019/11/25/d4f3e007b40c092521f388a90e52ce89.jpg', 'shandongcounties:167-4': 'https://img11.iqilu.com/167/2019/11/25/b6232ac766c2ed3e8394336399789f60.jpg', 'shandongcounties:179-1': 'https://img11.iqilu.com/179/2019/12/10/8203f05252f2875d46a5d74ec804cf43.jpg', 'shandongcounties:179-2': 'https://img11.iqilu.com/179/2019/12/10/b1a10dda1e3a2b59265641d0a20a10b7.jpg', 'shandongcounties:215-6': 'https://img11.iqilu.com/215/2020/03/10/0ef7e1059e45042c075bd7b0fd50c4d4.jpg', 'shandongcounties:267-1': 'https://img11.iqilu.com/267/2020/08/24/1eb4d42873fdc9a16a15328cb2c1f5c7.jpg', 'shandongcounties:267-5': 'https://img11.iqilu.com/267/2020/08/24/66fd3ca212a2ab38cce61082653ac3e4.jpg', 'shandongcounties:49-3': 'https://img11.iqilu.com/49/2019/08/09/77f6f089c6491887264da26d740f787f.png', 'shandongcounties:193-1': 'https://img11.iqilu.com/193/2020/05/07/d48e62ef6bd3a8c00a3bb162e03f5710.jpg', 'shandongcounties:19-2': 'https://img11.iqilu.com/19/2019/07/08/092e36be28d17e3853267b6964316971.png', 'shandongcounties:251-8': 'https://img11.litenews.cn/179/2024/03/19/2e03fc2617472fe2ab9eb82c33802808.jpg', 'shandongcounties:5-9': 'https://img11.iqilu.com/5/2019/09/03/ff67cfd99253443739258b4e88363b76.png', 'shandongcounties:5-7': 'https://img11.iqilu.com/5/2019/09/03/633dced0a8375b1cf08a53a7c35cd469.png', 'shandongcounties:33-4': 'https://img11.iqilu.com/33/2019/07/12/40537df10c71a8407002000f63f21f1b.jpg', 'shandongcounties:33-6': 'https://img11.iqilu.com/33/2019/07/12/f74dfa6d223fb23afc9371f565f1bbd1.jpg', 'shandongcounties:223-1': 'https://img11.iqilu.com/223/2020/03/04/a37f8cc297e44b58d76b984d2f60d0b2.jpg', 'shandongcounties:223-2': 'https://img11.iqilu.com/223/2020/03/04/84a8fd5139ce955aede3da26931adb2c.jpg', 'shandongcounties:235-1': 'https://img11.litenews.cn/179/2024/04/07/7df4e4980a99fbd1099939a82bd4366e.jpg', 'shandongcounties:235-3': 'https://img11.litenews.cn/179/2024/04/07/7df4e4980a99fbd1099939a82bd4366e.jpg', 'shandongcounties:265-1': 'https://img11.iqilu.com/265/2020/08/18/52fc7e8f67102248ce0972741cb5ded3.png', 'shandongcounties:31-6': 'https://img11.iqilu.com/31/2019/07/31/d68d8dbd61ef2687dee9c21e295065c3.jpg', 'shandongcounties:31-8': 'https://img11.iqilu.com/31/2019/07/31/58f4f5b2c533d578f2abdd6336da806d.jpg', 'shandongcounties:183-1': 'https://img11.iqilu.com/183/2022/12/07/558d8dd73d3917138e19f1b0557fbcbb.jpg', 'shandongcounties:183-5': 'https://img11.iqilu.com/183/2022/12/07/5496a4bc425ed0f6a01e89ba34299657.png', 'shandongcounties:81-1': 'https://img11.iqilu.com/81/2020/06/03/f6b573279c82ccea0edbc094092e944b.jpg', 'shandongcounties:81-10': 'https://img11.iqilu.com/81/2021/05/10/4a0c3458485adee3c3d2eed5550609e4.jpg', 'shandongcounties:95-22': 'https://img11.litenews.cn/95/2024/09/24/da0176a6121c5221eeedccc5de4693af.jpg', 'shandongcounties:95-29': 'https://img11.litenews.cn/95/2024/09/24/da0176a6121c5221eeedccc5de4693af.jpg', 'shandongcounties:79-1': 'https://img11.iqilu.com/79/2020/06/08/a42d2985450aab70e9c1e9c711fe1f0f.jpg', 'shandongcounties:43-1': 'https://img11.iqilu.com/43/2022/05/27/32d796b4985a0d3200699348e16e8eb2.png', 'shandongcounties:43-5': 'https://img11.iqilu.com/43/2020/06/11/66b2002fa234a36ffba474667f499aa6.jpg', 'shandongcounties:249-35': 'https://img11.iqilu.com/249/2020/06/17/000c49aa42a82e45f6a0d8106d61c435.jpg', 'shandongcounties:11-15': 'https://img11.iqilu.com/11/2019/08/28/bd6f535960315f5488eb2a957ce97e6e.png', 'shandongcounties:11-16': 'https://img11.iqilu.com/11/2019/08/29/50b008d8be584471e155a710795fcbbb.png', 'shandongcounties:211-2': 'https://img11.iqilu.com/211/2020/01/10/a2a8b8055ab19876495f99153350c3e8.jpg', 'shandongcounties:211-3': 'https://img11.iqilu.com/211/2020/01/10/4668b6ad7cb7e5fa91e65436231e540b.jpg', 'shandongcounties:217-1': 'https://img11.iqilu.com/217/2021/12/03/76a0a9a52870f813980b84449f65cc0c.png', 'shandongcounties:169-1': 'https://img11.iqilu.com/169/2021/08/02/c39df294341be6ac9b65b96b4cada1e2.jpg', 'shandongcounties:169-21': 'https://img11.iqilu.com/169/2021/08/02/da88715c4ac73b748a2738e2b64b22e8.jpg', 'shandongcounties:277-1': 'https://img11.iqilu.com/277/2022/07/15/242e42f9973465848034645f998d9327.png', 'shandongcounties:277-9': 'https://img11.iqilu.com/277/2023/02/25/6d1101d5bc84fdfeba7631838fbd7668.png', 'shandongcounties:207-3': 'https://img11.iqilu.com/207/2022/05/29/f78263b27214674cecaaf9a09ce6720b.png', 'shandongcounties:207-4': 'https://img11.iqilu.com/207/2021/01/16/1e6d79d9549ba147584a1699aba752b5.jpg', 'shandongcounties:219-6': 'https://img11.iqilu.com/219/2020/06/22/a5a45f80e34beb493b2c35d181bb4946.png', 'shandongcounties:219-17': 'https://img11.iqilu.com/219/2020/09/21/152fd555a2b120e076bc508246891ddd.jpg', 'shandongcounties:27-7': 'https://img11.iqilu.com/27/2019/08/13/61316178e7253c638afd7701278185a5.jpg', 'shandongcounties:27-8': 'https://img11.iqilu.com/27/2019/08/13/68e6240eb2245dec5f06f5031381f319.jpg', 'shandongcounties:87-2': 'https://img11.iqilu.com/87/2019/09/20/27e5f82087162733038d42dd51e31c9a.png', 'shandongcounties:155-2': 'https://img11.iqilu.com/155/2019/12/30/c7a1f4297e54deeedec8f6eba6ee77b3.jpeg', 'shandongcounties:155-13': 'https://img11.litenews.cn/155/2025/07/19/6b6998e4cf6d4b51801ee7ae101934b1.jpg', 'shandongcounties:131-1': 'https://img11.iqilu.com/131/2019/10/18/03c33962287c444c6da6c8d654a3814e.jpg', 'shandongcounties:131-2': 'https://img11.iqilu.com/131/2019/10/18/89010ea387ffa2079662899715859ae4.jpg', 'shandongcounties:139-1': 'https://img11.iqilu.com/139/2019/10/30/01d116e5ab4bcf2bb0d8c84586887949.png', 'shandongcounties:135-3': 'https://img11.iqilu.com/135/2019/10/28/bf458f19cccb791a4397ae4986986459.png', 'shandongcounties:135-2': 'https://img11.iqilu.com/135/2019/10/28/3f4b3c85fec131b0fd7ad0610aef4180.png', 'shandongcounties:141-186': 'https://img11.litenews.cn/141/2025/08/12/a82581fc425f410380de04ebadb55e3b.png', 'shandongcounties:141-274': 'https://img11.litenews.cn/141/2025/08/12/d6aa0c9da31342628f166ec4c948a4d1.png', 'shandongcounties:111-2': 'https://img11.iqilu.com/111/2020/02/21/973752d4ed7ac0ce07e3b0bebc3ae09e.jpg', 'liaoning:854e7044de9fef5163ae36fabb72de56': 'https://epg.112114.xyz/logo/%E8%BE%BD%E5%AE%81%E6%95%99%E8%82%B2%E9%9D%92%E5%B0%91.png', 'fjtv:city-727214415649083392': 'https://fastly.jsdelivr.net/gh/fanmingming/live@main/tv/%E6%BC%B3%E5%B7%9E%E6%96%B0%E9%97%BB.png', 'dalian:7': 'https://epg.112114.xyz/logo/%E5%A4%A7%E8%BF%9E%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'dalian:9': 'https://epg.112114.xyz/logo/%E5%A4%A7%E8%BF%9E%E6%96%87%E4%BD%93.png', 'ipanda:ipanda-chengdu': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-chengdu-adult-a': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-chengdu-adult-b': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-chengdu-villa-6-a': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-chengdu-villa-6-b': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-chengdu-nursery-a': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-chengdu-nursery-b': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-chengdu-mother-cub-a': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-chengdu-mother-cub-b': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-chengdu-villa-1-a': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-chengdu-villa-1-b': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-dujiangyan': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-dujiangyan-jifu-a': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-dujiangyan-ruixi-qiaoyi-a': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-dujiangyan-xinqiao': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-dujiangyan-qingling': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-dujiangyan-youyou': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-dujiangyan-ruixi-qiaoyi-b': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-dujiangyan-jifu-b': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-dujiangyan-chunye-qiuye': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-jiangsu-dafeng-milu': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'ipanda:ipanda-yunnan-baima-snow-mountain': 'https://epg.112114.xyz/logo/%E7%86%8A%E7%8C%AB%E9%A2%91%E9%81%93.png', 'qtv:014282221': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%9D%92%E5%B2%9B%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'qtv:014282223': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%9D%92%E5%B2%9B%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'qtv:014283886': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%9D%92%E5%B2%9B%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'qtv:014283895': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%9D%92%E5%B2%9B%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'qtv:014283894': 'https://fastly.jsdelivr.net/gh/akiralereal/iptv@main/logo-pack/%E9%9D%92%E5%B2%9B%E6%96%B0%E9%97%BB%E7%BB%BC%E5%90%88.png', 'dalian:8': 'https://fastly.jsdelivr.net/gh/wanglindl/TVlogo@main/img/Dalian2.png', 'fjtv:city-727216678547394560': 'https://fyfile.fjtv.net/file/storage1-cloudlivemanage/cloudlivemanage/2024/468/7aaf66de125d0491.jpg', 'fjtv:city-727216450918322176': 'https://fyfile.fjtv.net/file/storage1-cloudlivemanage/cloudlivemanage/2024/468/b66a58f42f35612e.png', 'fjtv:city-727212352215093248': 'https://fyfile.fjtv.net/file/storage1-cloudlivemanage/cloudlivemanage/2024/468/fcd95f182f8d8169.jpg', 'fjtv:city-727574414028103680': 'https://fyfile.fjtv.net/file/storage1-cloudlivemanage/cloudlivemanage/2024/468/0148d5c3180fd7f7.jpg', 'shandongcounties:195-1': 'https://img11.litenews.cn/195/app//2023/05/24/2636cf0915b7176bfdc6b37bf706a01d.png', 'shandongcounties:195-2': 'https://img11.litenews.cn/195/app//2023/05/24/2636cf0915b7176bfdc6b37bf706a01d.png', 'shandongcounties:403-5': 'https://img11.litenews.cn/403/2024/02/23/c6c99c1cd11bd1aa8dbdc634ea192f69.jpg', 'shandongcounties:227-1': 'https://img11.iqilu.com/227/2020/04/13/44f326106b1b7ff6d8f3520860754f6c.jpg', 'shandongcounties:227-3': 'https://img11.iqilu.com/227/2020/04/13/d5dd6313cd6afcb154c3626b2069a7f6.png', 'shandongcounties:173-1': 'https://img11.iqilu.com/173/app//2023/05/22/5c31b75c2aa4ea1e571654fb9a202681.png', 'shandongcounties:259-1': 'https://img11.litenews.cn/259/app//2023/06/28/d79f3c023e28368370dfc9d6886f30e5.png', 'shandongcounties:259-3': 'https://img11.litenews.cn/259/app//2023/06/28/d79f3c023e28368370dfc9d6886f30e5.png', 'shandongcounties:23-15': 'https://img11.iqilu.com/23/app//2022/11/16/a1de53de140feff444301d0492ec7316.png', 'shandongcounties:23-16': 'https://img11.iqilu.com/23/app//2022/11/16/a1de53de140feff444301d0492ec7316.png', 'shandongcounties:61-1': 'https://img11.litenews.cn/61/app//2023/09/20/8cc9627843f8b82e4b9249061fdc48bb.png', 'shandongcounties:61-2': 'https://img11.litenews.cn/61/app//2023/09/20/8cc9627843f8b82e4b9249061fdc48bb.png', 'shandongcounties:401-1': 'https://img11.iqilu.com/401/app//2021/09/28/e895ca28385fcfb5b13f89c35d36ef81.jpg', 'shandongcounties:185-2': 'https://img11.iqilu.com/185/2020/04/15/49959dd6a1f4079e861fb59aa610314b.jpg', 'shandongcounties:163-5': 'https://img11.iqilu.com/163/app//2023/04/27/7cdc41adb4e1ce922bb3469462f02681.jpg', 'shandongcounties:163-7': 'https://img11.iqilu.com/163/app//2023/04/27/7cdc41adb4e1ce922bb3469462f02681.jpg', 'shandongcounties:269-3': 'https://img11.iqilu.com/269/app//2023/04/17/6e10b4fa3caf82315c3610f02ab918e9.png', 'shandongcounties:153-1': 'https://img11.iqilu.com/153/2020/09/18/9455b1d78c6beadd88fe4d41d94f943a.jpg', 'shandongcounties:153-3': 'https://img11.iqilu.com/153/2020/09/18/ab9930d5ab27b4c9d4f1842595884885.jpg', 'shandongcounties:245-4': 'https://img11.litenews.cn/245/app//2023/09/25/a2e3ab2b20afa327569b641fa3434280.png', 'shandongcounties:245-6': 'https://img11.litenews.cn/245/app//2023/09/25/a2e3ab2b20afa327569b641fa3434280.png', 'shandongcounties:109-1': 'https://img11.iqilu.com/109/2019/11/21/bb4ab04199fe6803e7fdc8251bc782e9.jpg', 'shandongcounties:109-2': 'https://img11.iqilu.com/109/2019/11/21/c84694367f7297b58b286c6658c32bb0.jpg', 'shandongcounties:165-12': 'https://img11.litenews.cn/165/app//2023/08/22/c551c519f852a7d785db57c820354791.png', 'shandongcounties:165-14': 'https://img11.litenews.cn/165/app//2023/08/22/c551c519f852a7d785db57c820354791.png', 'shandongcounties:15-3': 'https://img11.iqilu.com/15/2020/04/09/8cad1fc14930275358a8db0e7c4b37c9.jpg', 'shandongcounties:133-1': 'https://img11.iqilu.com/133/app//2023/05/05/79e5b2860dbaccfc7e78f375015791cc.png', 'shandongcounties:125-2': 'https://img11.iqilu.com/125/app//2022/10/26/0a326909537257c9a4f99f2e40a90738.png', 'shandongcounties:125-3': 'https://img11.iqilu.com/125/app//2022/10/26/0a326909537257c9a4f99f2e40a90738.png', 'shandongcounties:181-1': 'https://img11.iqilu.com/181/2020/04/08/7fddab13949d229dd7da516a5ef0e53a.jpg', 'shandongcounties:263-1': 'https://img11.iqilu.com/263/app//2023/04/24/cd6ba3756f509e647765e4212f6eb7b1.png', 'shandongcounties:59-2': 'https://img11.litenews.cn/59/app//2023/08/11/720b64a48ec6939a7195b2a619918564.png', 'shandongcounties:59-3': 'https://img11.litenews.cn/59/app//2023/08/11/720b64a48ec6939a7195b2a619918564.png', 'shandongcounties:161-13': 'https://img11.iqilu.com/161/app//2023/04/24/f1d5b7dd039d11ae6712836faa459ae3.png', 'shandongcounties:161-15': 'https://img11.iqilu.com/161/app//2023/04/24/f1d5b7dd039d11ae6712836faa459ae3.png', 'shandongcounties:65-2': 'https://img11.litenews.cn/65/app//2024/08/20/e8537054160030ebe384c9aa94439869.jpg', 'shandongcounties:65-5': 'https://img11.litenews.cn/65/app//2024/08/20/e8537054160030ebe384c9aa94439869.jpg', 'liaoning:fb3cf5af7cd3bcbde56c280cad2e64cb': 'https://wapx.cmvideo.cn/publish/poms/v1/image/5910/022/198/202509221600_5101043014_H32_1080.webp'}
 
 
+_YSP_CCTV_ORDER = ['cctv1', 'cctv2', 'cctv3', 'cctv4', 'cctv5', 'cctv5p',
+                   'cctv6', 'cctv7', 'cctv8', 'cctv9', 'cctv10', 'cctv11',
+                   'cctv12', 'cctv13', 'cctv14', 'cctv15', 'cctv16',
+                   'cctv164k', 'cctv17', 'cctv4k', 'cctv8k',
+                   'cctvfyjc', 'cctvdyjc', 'cctvhjjc', 'cetv1',
+                   'cgtn', 'cgtnfy', 'cgtney', 'cgtnalby', 'cgtnxby',
+                   'cgtnwyjl', 'gxpd']  # gxpd占位，国学由河南模块同名原位替换归省级
+_YSP_WS_ORDER = ['hnws', 'bjws', 'hbws', 'gxws', 'cqws', 'szws', 'scws',
+                 'hbws2']
+
+
 def _all_list():
     lst = []
-    for r in _ysp_CHANNELS:
-        # 直签13台已删（CCTV6/风云/第一/怀旧剧场/CETV1+卫视8台，清单403），只留cast26台+国学频道
-        if r[0] in ('cctv6', 'cctvfyjc', 'cctvdyjc', 'cctvhjjc', 'cetv1'):
+    ysp_by_id = {r[0]: r for r in _ysp_CHANNELS}
+    # 央视31台：cast26 + 直签5台（CCTV6数字位，剧场/CETV1在8K后CGTN前）
+    for cid in _YSP_CCTV_ORDER:
+        r = ysp_by_id.get(cid)
+        if not r:
             continue
-        # 卫视本省线优先去重，ysp卫视线不进列表
-        if '卫视' in r[1] and r[0] not in _YSP_WS_BACK:
-            continue
-        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道20'
-        lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1], 'vod_pic': _LOGOS.get('ysp:' + r[0], ''),
-                    'vod_remarks': grp + '现签', '_grp': grp})
+        lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1],
+                    'vod_pic': _LOGOS.get('ysp:' + r[0], ''),
+                    'vod_remarks': '央视频道21现签', '_grp': '央视频道21'})
     for r in _zj_CHANNELS:
         lst.append({'vod_id': 'zj:' + r[0], 'vod_name': r[1], 'vod_pic': _LOGOS.get('zj:' + r[0], ''),
                     'vod_remarks': r[2] + '现签', '_grp': '地方台'})
@@ -5834,6 +5970,14 @@ def _all_list():
             lst.append({'vod_id': key + ':' + str(r[0]), 'vod_name': r[1],
                         'vod_pic': _LOGOS.get(key + ':' + str(r[0]), ''), 'vod_remarks': str(r[2]) + '现签',
                         '_grp': grp})
+    # 卫视8台直签进卫视分类尾（36->44）
+    for cid in _YSP_WS_ORDER:
+        r = ysp_by_id.get(cid)
+        if not r:
+            continue
+        lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1],
+                    'vod_pic': _LOGOS.get('ysp:' + r[0], ''),
+                    'vod_remarks': '卫视频道现签', '_grp': '卫视频道'})
     # 同名只留一条：本省线优先，其次央视频
     seen = {}
     out = []
@@ -5881,7 +6025,7 @@ def _relay_local(url, header=None):
     return 'http://127.0.0.1:%d/seg?u=%s' % (_RELAY_PORT, _relay_b64e(url))
 
 
-def _relay_rewrite(text, base_url, header=None):
+def _relay_rewrite(text, base_url, header=None, direct=False):
     out = []
     for line in text.splitlines():
         s = line.strip()
@@ -5889,11 +6033,14 @@ def _relay_rewrite(text, base_url, header=None):
             continue
         if s.startswith('#'):
             def _sub(m):
-                return 'URI="%s"' % _relay_local(
-                    urllib.parse.urljoin(base_url, m.group(1)), header)
+                abs_url = urllib.parse.urljoin(base_url, m.group(1))
+                # 直签分片/密钥官方直连（本机拉分片会被403），子清单已拍平
+                return 'URI="%s"' % (abs_url if direct
+                                      else _relay_local(abs_url, header))
             out.append(re.sub(r'URI="([^"]+)"', _sub, s))
         else:
-            out.append(_relay_local(urllib.parse.urljoin(base_url, s), header))
+            abs_url = urllib.parse.urljoin(base_url, s)
+            out.append(abs_url if direct else _relay_local(abs_url, header))
     return '\n'.join(out) + '\n'
 
 
@@ -6016,6 +6163,99 @@ def _relay_manifest_body(cid):
     return body
 
 
+# ---- 13台直签中转：主备试拉、子清单滚动刷新、冷却只拦现签 ----
+_relay_direct = {}  # cid -> {media, body, at, access, cooldown, target}
+
+
+def _relay_direct_fetch_once(cid, force=False):
+    """拉一轮清单：优先重拉已存子清单滚动推进，拉不到才现签新票。"""
+    header = {'User-Agent': 'qqlive', 'Referer': 'https://live.cctv.cn/'}
+    with _relay_mlock:
+        st = dict(_relay_direct.get(cid) or {})
+    if not force and st.get('media'):
+        try:
+            data, _ct, final = _relay_fetch(st['media'], header=header)
+            text = data.decode('utf-8', 'ignore')
+            if '#EXTM3U' in text and '#EXT-X-STREAM-INF' not in text:
+                body = re.sub(r'(?m)^#EXT-X-ENDLIST\s*$', '',
+                              _relay_rewrite(text, final, header, direct=True))
+                m = re.search(r'#EXT-X-TARGETDURATION:([\d.]+)', text)
+                with _relay_mlock:
+                    _relay_direct[cid] = {
+                        'media': final, 'body': body, 'at': time.time(),
+                        'access': time.time(),
+                        'cooldown': st.get('cooldown', 0),
+                        'target': max(2, float(m.group(1))) if m else 6}
+                return body
+        except Exception:
+            pass
+    if not force and time.time() < st.get('cooldown', 0):
+        return ''
+    urls = _ysp_sign_entries(cid[4:], force=force)
+    for entry in urls:
+        try:
+            data, _ct, final = _relay_fetch(entry, header=header)
+            text = data.decode('utf-8', 'ignore')
+            if '#EXTM3U' not in text:
+                continue
+            if '#EXT-X-STREAM-INF' in text:
+                sub_uri = ''
+                lines = text.splitlines()
+                for i, line in enumerate(lines):
+                    if line.startswith('#EXT-X-STREAM-INF') and i + 1 < len(lines):
+                        cand = lines[i + 1].strip()
+                        if cand and not cand.startswith('#'):
+                            sub_uri = cand
+                            break
+                if not sub_uri:
+                    continue
+                data, _ct, final = _relay_fetch(
+                    urllib.parse.urljoin(final, sub_uri), header=header)
+                text = data.decode('utf-8', 'ignore')
+                if '#EXTM3U' not in text or '#EXT-X-STREAM-INF' in text:
+                    continue
+            body = re.sub(r'(?m)^#EXT-X-ENDLIST\s*$', '',
+                          _relay_rewrite(text, final, header, direct=True))
+            m = re.search(r'#EXT-X-TARGETDURATION:([\d.]+)', text)
+            with _relay_mlock:
+                _relay_direct[cid] = {
+                    'media': final, 'body': body, 'at': time.time(),
+                    'access': time.time(), 'cooldown': 0,
+                    'target': max(2, float(m.group(1))) if m else 6}
+            return body
+        except Exception:
+            continue
+    return ''
+
+
+def _relay_direct_body(cid):
+    now = time.time()
+    with _relay_mlock:
+        st = dict(_relay_direct.get(cid) or {})
+    if st.get('body'):
+        fresh = max(4, st.get('target', 6) * 0.8)
+        if now - st.get('at', 0) < fresh:
+            return st['body']
+    body = _relay_direct_fetch_once(cid)
+    if body:
+        return body
+    # 主备全失败最多再换一轮票（共两轮），仍失败进冷却30秒；
+    # 冷却只拦现签，子清单重拉不受拦（上面已先试子清单）
+    with _relay_mlock:
+        st = dict(_relay_direct.get(cid) or {})
+    if time.time() >= st.get('cooldown', 0):
+        body = _relay_direct_fetch_once(cid, force=True)
+        if body:
+            return body
+        with _relay_mlock:
+            cur = _relay_direct.setdefault(cid, {})
+            cur['cooldown'] = time.time() + 30
+    # 有旧清单先回旧清单不报错，播放器靠重拉推进
+    with _relay_mlock:
+        st = dict(_relay_direct.get(cid) or {})
+    return st.get('body', '')
+
+
 class _RelayHandler(_relay_http.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -6060,7 +6300,10 @@ class _RelayHandler(_relay_http.BaseHTTPRequestHandler):
                     cid = cid[:-5]
                 if parsed.path.startswith('/ysp/') and ':' not in cid:
                     cid = 'ysp:' + cid
-                body = _relay_manifest_body(cid)
+                body = (_relay_direct_body(cid)
+                        if cid.startswith('ysp:')
+                        and cid[4:] in _YSP_DIRECT_IDS
+                        else _relay_manifest_body(cid))
                 if not body:
                     with _relay_mlock:
                         st = dict(_relay_manifest.get(cid) or {})
@@ -6087,7 +6330,7 @@ class _RelayHandler(_relay_http.BaseHTTPRequestHandler):
                 if '#EXTM3U' in head or '.m3u8' in final.split('?')[0]:
                     text = data.decode('utf-8', 'ignore')
                     if '#EXTM3U' in text:
-                        body = _relay_rewrite(text, final, header)
+                        body = _relay_rewrite(text, final, seg_h)
                         with _relay_mlock:
                             _relay_seg_playlist[url] = body
                         return self._send(
@@ -8212,11 +8455,9 @@ def _cast_make_resolver():
         r = Resolver(args)
         _cast_install_pacing(r)
         _cast_resolver = r
-        # vendor main 三件套: 心跳 + 后台刷新 + 预热(后台, 不堵点击)
+        # 不预热不预取：点CCTV台才建会话取票（预热实证搞坏CCTV）
         r.start_heartbeat()
         r.start_refresh_worker()
-        threading.Thread(target=_cast_init_resolver, args=(r,),
-                         daemon=True, name='cast-init').start()
         return r
 
 def _cast_enc(url):
@@ -8641,7 +8882,7 @@ except Exception:
 
 
 
-def _direct_verify(url, header):
+def _direct_verify(url, header, timeout=6):
     # 只验 m3u8 清单：Range 拉头 2KB，200/206 且含 #EXTM3U 算活。
     # 非 m3u8（flv 等）不验，避免误杀。
     if not url or '.m3u8' not in url.split('?')[0].lower():
@@ -8649,13 +8890,63 @@ def _direct_verify(url, header):
     try:
         h = dict(header or {})
         h['Range'] = 'bytes=0-2047'
+        h.setdefault('Accept', 'application/vnd.apple.mpegurl,*/*')
+        h['Accept-Encoding'] = 'identity'
         req = urllib.request.Request(url, headers=h)
-        with urllib.request.urlopen(req, timeout=6) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             if r.status not in (200, 206):
                 return False
             return b'#EXTM3U' in r.read(2048)
     except Exception:
         return False
+
+
+_WEISHI_C_FIXED = {'ningxia:nxws', 'heilongjiang:hljws_own',
+                   'jlntv:yanbian'}
+_weishi_b_ids = [None]
+
+
+def _play_non_ysp(sid):
+    mod = sid.split(':', 1)[0] if ':' in sid else ''
+    t0 = time.time()
+    url, header = _relay_resolve(sid)
+    # 安徽/广东/新疆/澳门签空且快失败现签重试一次，慢失败不重试防挂死
+    if not url and mod in ('anhui', 'gdtv', 'xinjiang', 'lotustv') \
+            and time.time() - t0 < 8:
+        url, header = _relay_resolve(sid)
+    if _weishi_b_ids[0] is None:
+        _weishi_b_ids[0] = {x['vod_id'] for x in _all_list()
+                            if x['_grp'] == '卫视频道'
+                            and not x['vod_id'].startswith('ysp:')
+                            and not x['vod_id'].startswith('cztv:')
+                            and x['vod_id'] not in _WEISHI_C_FIXED}
+    # 卫视B类32台单条签址脆：签出验拉清单，失败整路重签一次。
+    # 签址已耗>20秒不验直接回原址；验拉3.5秒；重签截总预算32秒。
+    if url and sid in _weishi_b_ids[0] and time.time() - t0 < 20:
+        vh = header if header else {'User-Agent': _zj_UA}
+        if not _direct_verify(url, vh, timeout=3.5) \
+                and time.time() - t0 < 18:
+            if mod == 'lotustv':
+                _lotustv_cache[0] = 0
+                _lotustv_cache[1] = ''
+            remain = 32 - (time.time() - t0)
+            box = {}
+
+            def _again():
+                box['r'] = _relay_resolve(sid)
+
+            th = threading.Thread(target=_again, daemon=True)
+            th.start()
+            th.join(max(0.1, remain))
+            again = box.get('r')
+            if again and again[0]:
+                url, header = again
+                left = 32 - (time.time() - t0)
+                if left > 0.8:
+                    _direct_verify(url, header if header
+                                   else {'User-Agent': _zj_UA},
+                                   timeout=min(3.5, left))
+    return {'parse': 0, 'url': url, 'header': header}
 
 
 class Spider(_BaseSpider):
@@ -8666,14 +8957,14 @@ class Spider(_BaseSpider):
         return '央卫浙现签'
 
     def homeContent(self, filter=False):
-        classes = [{'type_id': 'cctv', 'type_name': '央视频道20'},
+        classes = [{'type_id': 'cctv', 'type_name': '央视频道21'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
         return {'class': classes, 'list': _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
-        grp = {'cctv': '央视频道20', 'ws': '卫视频道',
+        grp = {'cctv': '央视频道21', 'ws': '卫视频道',
                 'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list()
                if grp is None or x['_grp'] == grp]
@@ -8696,19 +8987,36 @@ class Spider(_BaseSpider):
         if sid.startswith('ysp:') and sid[4:] in _CAST_MAP:
             chan = _CAST_MAP[sid[4:]]
             _cast_start_server()
-            _cast_make_resolver()
-            return {'parse': 0, 'header': {},
-                    'url': 'http://127.0.0.1:%d/%s.m3u8' % (_CAST_PORT, chan)}
-        if sid.startswith('ysp:'):
-            # 央视频直签（卫视8台等）：绕过 300 秒缓存强制新签，
-            # 签空再签一次；不验活拉清单（同一地址只能拉一次）
-            url = _ysp_resolve(sid[4:], force=True) or _ysp_resolve(sid[4:], force=True)
-            return {'parse': 0, 'url': url,
+            r = _cast_make_resolver()
+            # cast验通版外围：play前拉清单确认，成回本地中转，
+            # 不成回退现签直签，不回死中转地址
+            try:
+                body = r.fetch_channel_playlist(
+                    chan, '127.0.0.1:%d' % _CAST_PORT, 'http')
+            except Exception:
+                body = ''
+            if body and '#EXTM3U' in body:
+                return {'parse': 0, 'header': {},
+                        'url': 'http://127.0.0.1:%d/%s.m3u8'
+                               % (_CAST_PORT, chan)}
+            urls = _ysp_sign_entries(sid[4:])
+            return {'parse': 0, 'url': urls[0] if urls else '',
                     'header': {'User-Agent': 'qqlive',
                                'Referer': 'https://live.cctv.cn/'}}
-        # 非央视台：签出直接给播放器，不验活拉清单（清单只留给播放器拉）
-        url, header = _relay_resolve(sid)
-        return {'parse': 0, 'url': url, 'header': header}
+        if sid.startswith('ysp:'):
+            # 13台直签走本地中转：主备试拉、子清单滚动刷新、分片直连；
+            # 中转拉不到回退现签直签地址，不回死中转地址
+            _relay_start()
+            if _relay_direct_body(sid):
+                return {'parse': 0, 'header': {},
+                        'url': 'http://127.0.0.1:%d/play/%s.m3u8'
+                               % (_RELAY_PORT, sid)}
+            urls = _ysp_sign_entries(sid[4:])
+            return {'parse': 0, 'url': urls[0] if urls else '',
+                    'header': {'User-Agent': 'qqlive',
+                               'Referer': 'https://live.cctv.cn/'}}
+        # 非央视台：卫视B类签出验拉失败重签，余台签出直接给
+        return _play_non_ysp(sid)
 
     def searchContent(self, key, quick=False, pg=1):
         return {'list': _pub([x for x in _all_list()

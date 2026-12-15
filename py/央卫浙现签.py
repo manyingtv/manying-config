@@ -5365,28 +5365,28 @@ _tdmCHANNELS = [
 ]
 
 _ipandaCHANNELS = [
-    ('ipanda-chengdu', '成都基地 24小时', '央视频道18', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
-    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道18', 'fix|xiongmao01'),
-    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道18', 'fix|xiongmao02'),
-    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道18', 'fix|xiongmao03'),
-    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道18', 'fix|xiongmao04'),
-    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道18', 'fix|xiongmao05'),
-    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道18', 'fix|xiongmao06'),
-    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道18', 'fix|xiongmao07'),
-    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道18', 'fix|xiongmao08'),
-    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道18', 'fix|xiongmao09'),
-    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道18', 'fix|xiongmao10'),
-    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道18', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
-    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道18', 'fix|xiongmao11'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道18', 'fix|xiongmao12'),
-    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道18', 'fix|xiongmao13'),
-    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道18', 'fix|xiongmao14'),
-    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道18', 'fix|xiongmao15'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道18', 'fix|xiongmao16'),
-    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道18', 'fix|xiongmao18'),
-    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道18', 'fix|xiongmao20'),
-    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道18', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
-    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道18', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
+    ('ipanda-chengdu', '成都基地 24小时', '央视频道19', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
+    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道19', 'fix|xiongmao01'),
+    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道19', 'fix|xiongmao02'),
+    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道19', 'fix|xiongmao03'),
+    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道19', 'fix|xiongmao04'),
+    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道19', 'fix|xiongmao05'),
+    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道19', 'fix|xiongmao06'),
+    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道19', 'fix|xiongmao07'),
+    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道19', 'fix|xiongmao08'),
+    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道19', 'fix|xiongmao09'),
+    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道19', 'fix|xiongmao10'),
+    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道19', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
+    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道19', 'fix|xiongmao11'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道19', 'fix|xiongmao12'),
+    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道19', 'fix|xiongmao13'),
+    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道19', 'fix|xiongmao14'),
+    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道19', 'fix|xiongmao15'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道19', 'fix|xiongmao16'),
+    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道19', 'fix|xiongmao18'),
+    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道19', 'fix|xiongmao20'),
+    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道19', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
+    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道19', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
 ]
 
 _mgtvCHANNELS = [
@@ -5711,7 +5711,7 @@ def _mgtvresolve(local_id):
 # 央视组：CCTV/CGTN/剧场/CETV/国学；卫视组：各省卫视
 _YSP_CCTV_IDS = set(r[0] for r in _ysp_CHANNELS
                     if '卫视' not in r[1])
-_YSP_WS_BACK = {'bjws', 'hnws', 'hbws', 'gxws', 'cqws', 'szws', 'scws', 'hbws2'}
+_YSP_WS_BACK = set()  # 卫视8台（湖南/北京/湖北/广西/重庆/深圳/四川/河北）直签403已删
 
 # 省级/地方模块登记：(前缀, 频道表, 现签函数)
 _XQ_MODULES = [
@@ -5799,7 +5799,7 @@ _XQ_LOCAL_IN_PROVINCIAL = {
 
 def _xq_group(key, name, grp):
     if key == 'ipanda':
-        return '央视频道18'
+        return '央视频道19'
     if '卫视' in name:
         return '卫视频道'
     if key in _XQ_PROVINCIAL:
@@ -5817,10 +5817,13 @@ _LOGOS = {'ysp:cctv1': 'https://wapx.cmvideo.cn/publish/poms/image/2201/057/821/
 def _all_list():
     lst = []
     for r in _ysp_CHANNELS:
-        # 卫视8台无本省线，还回来走央视频直签；其余卫视本省线优先去重
+        # 直签13台已删（CCTV6/风云/第一/怀旧剧场/CETV1+卫视8台，清单403），只留cast26台+国学频道
+        if r[0] in ('cctv6', 'cctvfyjc', 'cctvdyjc', 'cctvhjjc', 'cetv1'):
+            continue
+        # 卫视本省线优先去重，ysp卫视线不进列表
         if '卫视' in r[1] and r[0] not in _YSP_WS_BACK:
             continue
-        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道18'
+        grp = '卫视频道' if r[0] in _YSP_WS_BACK else '央视频道19'
         lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1], 'vod_pic': _LOGOS.get('ysp:' + r[0], ''),
                     'vod_remarks': grp + '现签', '_grp': grp})
     for r in _zj_CHANNELS:
@@ -8664,14 +8667,14 @@ class Spider(_BaseSpider):
         return '央卫浙现签'
 
     def homeContent(self, filter=False):
-        classes = [{'type_id': 'cctv', 'type_name': '央视频道18'},
+        classes = [{'type_id': 'cctv', 'type_name': '央视频道19'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
         return {'class': classes, 'list': _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
-        grp = {'cctv': '央视频道18', 'ws': '卫视频道',
+        grp = {'cctv': '央视频道19', 'ws': '卫视频道',
                 'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list()
                if grp is None or x['_grp'] == grp]

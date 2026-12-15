@@ -8799,6 +8799,24 @@ def _relay_fetch_once(st, force=False):
     """拉一轮清单写入 state；失败抛异常带 status。"""
     local = st['local']
     if st['mode'] == 'cast':
+        # 分片滚动最小修：刷新时优先重拉已存子清单推进序号，
+        # 拉不到才走原取票路；起播时cast_media为空，原路一字不变
+        if not force and st.get('cast_media_index') and st.get('cast_media'):
+            try:
+                _ms, _mt, _mf = _relay_fetch_list(
+                    st['cast_media'], st.get('cast_media_headers'))
+                if 200 <= _ms < 300 and '#EXTM3U' in _mt \
+                        and '#EXT-X-STREAM-INF' not in _mt:
+                    _relay_target_dur(st, _mt)
+                    st['list_text'] = re.sub(
+                        r'(?m)^#EXT-X-ENDLIST\s*$', '',
+                        _relay_rewrite_unified(
+                            _mt, _mf, st, st.get('cast_media_headers')))
+                    st['list_at'] = time.time()
+                    st['cast_media'] = _mf
+                    return True
+            except Exception:
+                pass
         r = _cast_make_resolver()
         chan = _CAST_MAP[local]
         with r.state_cast_lock:
@@ -8811,8 +8829,16 @@ def _relay_fetch_once(st, force=False):
             err.status = status
             raise err
         _relay_target_dur(st, text)
-        st['list_text'] = _relay_rewrite_unified(text, final, st, headers)
+        st['list_text'] = re.sub(
+            r'(?m)^#EXT-X-ENDLIST\s*$', '',
+            _relay_rewrite_unified(text, final, st, headers))
         st['list_at'] = time.time()
+        # 主清单即媒体清单时存为子清单供刷新重拉；含子清单时等
+        # 播放器拉子清单再存（见unified serve），起播路径不变
+        if '#EXT-X-STREAM-INF' not in text:
+            st['cast_media'] = final
+            st['cast_media_headers'] = headers
+            st['cast_media_index'] = True
         return True
     # 直签13台：子清单滚动优先，拉不到才现签
     headers = {'User-Agent': 'qqlive', 'Referer': 'https://live.cctv.cn/'}
@@ -9015,7 +9041,12 @@ def _relay_unified_serve(handler, path):
             if not 200 <= status < 300 or '#EXTM3U' not in text:
                 return handler._send(502, 'sub playlist failed', 'text/plain')
             _relay_target_dur(st, text)
-            body = _relay_rewrite_unified(text, final, st, entry['headers'])
+            if st['mode'] == 'cast':
+                st['cast_media'] = final
+                st['cast_media_headers'] = entry['headers']
+            body = re.sub(r'(?m)^#EXT-X-ENDLIST\s*$', '',
+                          _relay_rewrite_unified(text, final, st,
+                                                 entry['headers']))
             return handler._send(200, body,
                                  'application/vnd.apple.mpegurl')
         body, ctype = _relay_fetch_seg_bytes(entry)

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-央卫浙现签（央视频道26）：依照猫源现行版重做。央视/卫视/省级/地方627台，点台现签官方地址；
+央卫浙现签（央视频道27）：依照猫源现行版重做。央视/卫视/省级/地方627台，点台现签官方地址；
 ysp台统一本机中转交付（cast26台借票验首分片、13台直签子清单滚动），不预热不预取。
 """
 from __future__ import annotations
@@ -5468,28 +5468,28 @@ _tdmCHANNELS = [
 ]
 
 _ipandaCHANNELS = [
-    ('ipanda-chengdu', '成都基地 24小时', '央视频道26', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
-    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道26', 'fix|xiongmao01'),
-    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道26', 'fix|xiongmao02'),
-    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道26', 'fix|xiongmao03'),
-    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道26', 'fix|xiongmao04'),
-    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道26', 'fix|xiongmao05'),
-    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道26', 'fix|xiongmao06'),
-    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道26', 'fix|xiongmao07'),
-    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道26', 'fix|xiongmao08'),
-    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道26', 'fix|xiongmao09'),
-    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道26', 'fix|xiongmao10'),
-    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道26', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
-    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道26', 'fix|xiongmao11'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道26', 'fix|xiongmao12'),
-    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道26', 'fix|xiongmao13'),
-    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道26', 'fix|xiongmao14'),
-    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道26', 'fix|xiongmao15'),
-    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道26', 'fix|xiongmao16'),
-    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道26', 'fix|xiongmao18'),
-    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道26', 'fix|xiongmao20'),
-    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道26', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
-    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道26', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
+    ('ipanda-chengdu', '成都基地 24小时', '央视频道27', 'dyn|ipanda|https://live.ipanda.com/xmcd/'),
+    ('ipanda-chengdu-adult-a', '成都·成年园A', '央视频道27', 'fix|xiongmao01'),
+    ('ipanda-chengdu-adult-b', '成都·成年园B', '央视频道27', 'fix|xiongmao02'),
+    ('ipanda-chengdu-villa-6-a', '成都·六号别墅A', '央视频道27', 'fix|xiongmao03'),
+    ('ipanda-chengdu-villa-6-b', '成都·六号别墅B', '央视频道27', 'fix|xiongmao04'),
+    ('ipanda-chengdu-nursery-a', '成都·幼儿园A', '央视频道27', 'fix|xiongmao05'),
+    ('ipanda-chengdu-nursery-b', '成都·幼儿园B', '央视频道27', 'fix|xiongmao06'),
+    ('ipanda-chengdu-mother-cub-a', '成都·母子园A', '央视频道27', 'fix|xiongmao07'),
+    ('ipanda-chengdu-mother-cub-b', '成都·母子园B', '央视频道27', 'fix|xiongmao08'),
+    ('ipanda-chengdu-villa-1-a', '成都·一号别墅A', '央视频道27', 'fix|xiongmao09'),
+    ('ipanda-chengdu-villa-1-b', '成都·一号别墅B', '央视频道27', 'fix|xiongmao10'),
+    ('ipanda-dujiangyan', '都江堰 24小时', '央视频道27', 'dyn|ipanda1000|https://live.ipanda.com/xmwl/index.shtml'),
+    ('ipanda-dujiangyan-jifu-a', '都江堰·吉福A', '央视频道27', 'fix|xiongmao11'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-a', '都江堰·瑞喜、乔怡A', '央视频道27', 'fix|xiongmao12'),
+    ('ipanda-dujiangyan-xinqiao', '都江堰·新乔', '央视频道27', 'fix|xiongmao13'),
+    ('ipanda-dujiangyan-qingling', '都江堰·青灵', '央视频道27', 'fix|xiongmao14'),
+    ('ipanda-dujiangyan-youyou', '都江堰·优悠', '央视频道27', 'fix|xiongmao15'),
+    ('ipanda-dujiangyan-ruixi-qiaoyi-b', '都江堰·瑞喜、乔怡B', '央视频道27', 'fix|xiongmao16'),
+    ('ipanda-dujiangyan-jifu-b', '都江堰·吉福B', '央视频道27', 'fix|xiongmao18'),
+    ('ipanda-dujiangyan-chunye-qiuye', '都江堰·春野、秋野', '央视频道27', 'fix|xiongmao20'),
+    ('ipanda-jiangsu-dafeng-milu', '江苏大丰麋鹿国家级自然保护区', '央视频道27', 'dyn|xiongmao23|https://live.ipanda.com/zxwz/milu/index.shtml'),
+    ('ipanda-yunnan-baima-snow-mountain', '云南白马雪山自然保护区', '央视频道27', 'dyn|xiongmao24|https://live.ipanda.com/zxwz/bmxs/index.shtml'),
 ]
 
 _mgtvCHANNELS = [
@@ -5935,7 +5935,7 @@ _XQ_LOCAL_IN_PROVINCIAL = {
 
 def _xq_group(key, name, grp):
     if key == 'ipanda':
-        return '央视频道26'
+        return '央视频道27'
     if '卫视' in name:
         return '卫视频道'
     if key in _XQ_PROVINCIAL:
@@ -5971,7 +5971,7 @@ def _all_list():
             continue
         lst.append({'vod_id': 'ysp:' + r[0], 'vod_name': r[1],
                     'vod_pic': _LOGOS.get('ysp:' + r[0], ''),
-                    'vod_remarks': '央视频道26现签', '_grp': '央视频道26'})
+                    'vod_remarks': '央视频道27现签', '_grp': '央视频道27'})
     for r in _zj_CHANNELS:
         lst.append({'vod_id': 'zj:' + r[0], 'vod_name': r[1], 'vod_pic': _LOGOS.get('zj:' + r[0], ''),
                     'vod_remarks': r[2] + '现签', '_grp': '地方台'})
@@ -8799,6 +8799,26 @@ def _relay_fetch_once(st, force=False):
     """拉一轮清单写入 state；失败抛异常带 status。"""
     local = st['local']
     if st['mode'] == 'cast':
+        # 滚动刷新优先重拉已存子清单（同13台修法）：票入口地址只能拉
+        # 一次/回同一张，每轮拿入口重拉会失败或不推进，播放器拿到
+        # 静态清单播完就跳「已经是最后一集」。子清单是滚动的，
+        # 重拉即推进分片序号；拉不到才回票入口，401/403/404才换票。
+        if not force and st.get('media'):
+            try:
+                status, text, final = _relay_fetch_list(
+                    st['media'], st.get('media_headers') or {})
+                if 200 <= status < 300 and '#EXTM3U' in text \
+                        and '#EXT-X-STREAM-INF' not in text:
+                    _relay_target_dur(st, text)
+                    st['list_text'] = re.sub(
+                        r'(?m)^#EXT-X-ENDLIST\s*$', '',
+                        _relay_rewrite_unified(
+                            text, final, st, st.get('media_headers') or {}))
+                    st['list_at'] = time.time()
+                    st['media'] = final
+                    return True
+            except Exception:
+                pass
         r = _cast_make_resolver()
         chan = _CAST_MAP[local]
         with r.state_cast_lock:
@@ -8810,9 +8830,30 @@ def _relay_fetch_once(st, force=False):
             err = RuntimeError('upstream m3u8 HTTP %s' % status)
             err.status = status
             raise err
+        if '#EXT-X-STREAM-INF' in text:
+            # 主清单拍平：取第一条子清单存为滚动地址，清单直接给播放器
+            sub_uri = ''
+            lines = text.splitlines()
+            for i, line in enumerate(lines):
+                if line.startswith('#EXT-X-STREAM-INF') and i + 1 < len(lines):
+                    cand = lines[i + 1].strip()
+                    if cand and not cand.startswith('#'):
+                        sub_uri = cand
+                        break
+            if sub_uri:
+                s_status, s_text, s_final = _relay_fetch_list(
+                    urllib.parse.urljoin(final, sub_uri), headers)
+                if 200 <= s_status < 300 and '#EXTM3U' in s_text \
+                        and '#EXT-X-STREAM-INF' not in s_text:
+                    text, final = s_text, s_final
         _relay_target_dur(st, text)
-        st['list_text'] = _relay_rewrite_unified(text, final, st, headers)
+        st['list_text'] = re.sub(
+            r'(?m)^#EXT-X-ENDLIST\s*$', '',
+            _relay_rewrite_unified(text, final, st, headers))
         st['list_at'] = time.time()
+        if '#EXT-X-STREAM-INF' not in text:
+            st['media'] = final
+            st['media_headers'] = headers
         return True
     # 直签13台：子清单滚动优先，拉不到才现签
     headers = {'User-Agent': 'qqlive', 'Referer': 'https://live.cctv.cn/'}
@@ -9000,9 +9041,9 @@ def _relay_unified_serve(handler, path):
     st = _relay_state_of(local)
     if name == 'index.m3u8':
         ok = _relay_refresh(st)
-        if not st['list_text'] or (not ok and st['mode'] != 'direct'
-                                   and time.time() - st['list_at'] > 20):
+        if not st['list_text']:
             return handler._send(502, 'relay sign failed', 'text/plain')
+        # 刷新失败有旧清单先回旧清单不报错，播放器靠重拉推进（同13台）
         return handler._send(200, st['list_text'],
                              'application/vnd.apple.mpegurl')
     entry = st['seg_map'].get(name)
@@ -9015,7 +9056,14 @@ def _relay_unified_serve(handler, path):
             if not 200 <= status < 300 or '#EXTM3U' not in text:
                 return handler._send(502, 'sub playlist failed', 'text/plain')
             _relay_target_dur(st, text)
-            body = _relay_rewrite_unified(text, final, st, entry['headers'])
+            body = re.sub(r'(?m)^#EXT-X-ENDLIST\s*$', '',
+                          _relay_rewrite_unified(text, final, st,
+                                                 entry['headers']))
+            if st['mode'] == 'cast':
+                st['media'] = final
+                st['media_headers'] = entry['headers']
+                st['list_text'] = body
+                st['list_at'] = time.time()
             return handler._send(200, body,
                                  'application/vnd.apple.mpegurl')
         body, ctype = _relay_fetch_seg_bytes(entry)
@@ -9151,14 +9199,14 @@ class Spider(_BaseSpider):
         return '央卫浙现签'
 
     def homeContent(self, filter=False):
-        classes = [{'type_id': 'cctv', 'type_name': '央视频道26'},
+        classes = [{'type_id': 'cctv', 'type_name': '央视频道27'},
                    {'type_id': 'ws', 'type_name': '卫视频道'},
                    {'type_id': 'sj', 'type_name': '省级台'},
                    {'type_id': 'df', 'type_name': '地方台'}]
         return {'class': classes, 'list': _pub(_all_list())}
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
-        grp = {'cctv': '央视频道26', 'ws': '卫视频道',
+        grp = {'cctv': '央视频道27', 'ws': '卫视频道',
                 'sj': '省级台', 'df': '地方台'}.get(tid)
         lst = [x for x in _all_list()
                if grp is None or x['_grp'] == grp]

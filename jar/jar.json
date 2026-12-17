@@ -5,7 +5,7 @@
       "key": "Douban",
       "name": "豆瓣┃推荐",
       "type": 3,
-      "api": "./豆瓣g25.py",
+      "api": "./豆瓣.py",
       "searchable": 0,
       "quickSearch": 0,
       "changeable": 1

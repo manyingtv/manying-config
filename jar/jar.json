@@ -11,17 +11,6 @@
       "changeable": 1
     },
     {
-      "key": "Yangweizhe",
-      "name": "央卫浙现签",
-      "type": 3,
-      "api": "csp_Yangweizhe",
-      "searchable": 1,
-      "quickSearch": 0,
-      "changeable": 1,
-      "hide": true,
-      "jar": "https://manyingtv.github.io/manying-config/jar/yangweizhe.jar;md5;061756cd641326ed0db705bdd528d013"
-    },
-    {
       "key": "Gulu",
       "name": "咕噜app",
       "type": 3,
@@ -324,7 +313,8 @@
     {
       "name": "央卫浙直播",
       "type": 0,
-      "url": "http://127.0.0.1:18978/live.m3u?v=20261217"
+      "url": "http://127.0.0.1:18978/live.m3u?v=20261217",
+      "jar": "https://manyingtv.github.io/manying-config/jar/yangweizhe.jar;md5;61c29e3ce4ef6a6e1f906d1cf34fbcac"
     }
   ],
   "parses": [

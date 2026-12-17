@@ -1,5 +1,5 @@
 {
-  "spider": "./yangweizhe.jar",
+  "spider": "https://manyingtv.github.io/manying-config/jar/yangweizhe.jar;md5;061756cd641326ed0db705bdd528d013",
   "sites": [
     {
       "key": "Douban",

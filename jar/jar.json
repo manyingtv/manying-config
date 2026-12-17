@@ -19,7 +19,7 @@
       "searchable": 1,
       "quickSearch": 0,
       "changeable": 1,
-      "hide": 1
+      "hide": true
     },
     {
       "key": "Gulu",

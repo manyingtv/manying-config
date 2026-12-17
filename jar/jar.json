@@ -311,7 +311,7 @@
       "url": "http://127.0.0.1:18977/merged.m3u?v=20261215g25"
     },
     {
-      "name": "央卫浙直播",
+      "name": "央卫浙直播1",
       "type": 3,
       "url": "http://127.0.0.1:18978/live.m3u?v=20261217",
       "jar": "https://manyingtv.github.io/manying-config/jar/yangweizhe.jar;md5;61c29e3ce4ef6a6e1f906d1cf34fbcac"

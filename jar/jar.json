@@ -1,5 +1,5 @@
 {
-  "spider": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65",
+  "spider": "./yangweizhe.jar",
   "sites": [
     {
       "key": "Douban",
@@ -15,7 +15,6 @@
       "name": "央卫浙现签",
       "type": 3,
       "api": "csp_Yangweizhe",
-      "jar": "./yangweizhe.jar",
       "searchable": 1,
       "quickSearch": 0,
       "changeable": 1,
@@ -164,7 +163,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "Juzhi"
+      "ext": "Juzhi",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃热播┃快速",
@@ -174,7 +174,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "Rbys"
+      "ext": "Rbys",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃杜北┃快速",
@@ -184,7 +185,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "Dubk"
+      "ext": "Dubk",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃荐片┃快速",
@@ -194,7 +196,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "JPian"
+      "ext": "JPian",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃韩剧┃秒播",
@@ -203,7 +206,8 @@
       "api": "csp_HxqAmns",
       "searchable": 1,
       "quickSearch": 1,
-      "changeable": 1
+      "changeable": 1,
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃冬天┃秒播",
@@ -213,7 +217,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "NewGrV2"
+      "ext": "NewGrV2",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃玄珠┃APP",
@@ -223,7 +228,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "AppV7Xyz"
+      "ext": "AppV7Xyz",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃衔梦┃APP",
@@ -233,7 +239,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "AppV7Xnm"
+      "ext": "AppV7Xnm",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃衔石┃APP",
@@ -243,7 +250,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "AppV7Xsz"
+      "ext": "AppV7Xsz",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃浮舟┃APP",
@@ -253,7 +261,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "AppV7Fz"
+      "ext": "AppV7Fz",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃星野┃APP",
@@ -263,7 +272,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "AppV7Xy"
+      "ext": "AppV7Xy",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃织锦┃APP",
@@ -273,7 +283,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "AppV7Zjdr"
+      "ext": "AppV7Zjdr",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃鸣泉┃APP",
@@ -283,7 +294,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "AppV7Mtq"
+      "ext": "AppV7Mtq",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃琳琅┃APP",
@@ -293,7 +305,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "AppV7Llq"
+      "ext": "AppV7Llq",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "name": "🌍┃星海┃APP",
@@ -303,7 +316,8 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1,
-      "ext": "AppV7Xhr"
+      "ext": "AppV7Xhr",
+      "jar": "https://nos.netease.com/vcloud-statistic/nrtc/c7d4ffca-14e3-489f-a385-839171aecdcf.png;md5;0b3724abbc756b8911bf54d285818b65"
     },
     {
       "api": "https://lzizy.net/api.php/provide/vod/from/lzm3u8/",

@@ -11,6 +11,16 @@
       "changeable": 1
     },
     {
+      "key": "Yangweizhe",
+      "name": "央卫浙现签",
+      "type": 3,
+      "api": "csp_Yangweizhe",
+      "searchable": 1,
+      "quickSearch": 0,
+      "changeable": 1,
+      "hide": true
+    },
+    {
       "key": "Gulu",
       "name": "咕噜app",
       "type": 3,

@@ -4,7 +4,7 @@
   "sites": [
     {
       "key": "yangweizhe_xianqian",
-      "name": "央卫浙现签54",
+      "name": "央卫浙现签",
       "type": 3,
       "api": "https://manyingtv.github.io/manying-config/py/%E5%A4%AE%E5%8D%AB%E6%B5%99%E7%8E%B0%E7%AD%BE.py",
       "searchable": 1,

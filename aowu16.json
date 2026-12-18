@@ -11,6 +11,15 @@
       "changeable": 1
     },
     {
+      "key": "GxProbe1",
+      "name": "广西探针1",
+      "type": 3,
+      "api": "./py/广西探针1.py",
+      "searchable": 0,
+      "quickSearch": 0,
+      "changeable": 1
+    },
+    {
       "key": "Gulu",
       "name": "咕噜app",
       "type": 3,

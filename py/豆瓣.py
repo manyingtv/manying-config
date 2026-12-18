@@ -4938,7 +4938,7 @@ def _ywz_m3u_text(host):
     lines = ['#EXTM3U']
     for x in mod._all_list():
         logo = (x.get('vod_pic') or '').replace('"', '')
-        grp = '央视频道58' if x['_grp'] == '央视频道54' else x['_grp']
+        grp = '央视频道59' if x['_grp'] == '央视频道54' else x['_grp']
         name = '东南卫视 -11' if x['vod_name'] == '东南卫视' else x['vod_name']
         lines.append('#EXTINF:-1 tvg-logo="%s" group-title="%s",%s'
                      % (logo, grp, name))
@@ -4986,14 +4986,14 @@ def _ywz_fetch(url, header):
 
 
 
-# 广西7台中转优化：分片加密必须本机解密中转，治刷新两跳串行、
-# 整段拉取无缓存无重试。只认广西 Referer 的请求，青岛/深圳/广电云
-# 同 df 服务不波及。主清单（子清单地址）缓存30秒，子清单缓存2.5秒，
-# 分片按URL缓存、解密结果按分片哈希缓存，子清单到手后台预取尾部
-# 分片，拉取失败/截断重试一次。
+# 广西7台中转优化：分片加密必须本机解密中转。只认广西 Referer，
+# 青岛/深圳/广电云同 df 服务不波及。59版单飞：同一地址只拉一次，
+# 前台等在途预取不重复下载；预取串行1路尾部2片并预解密；
+# 清单缓存+后台刷新，播放器刷新不串行两跳；拉取失败重试一次。
 _ywz_gx_cache = {}       # url -> (at, bytes)
-_ywz_gx_dec_cache = {}   # (cid, seg_md5) -> decrypted bytes
-_ywz_gx_prefetching = set()
+_ywz_gx_dec_cache = {}   # (cid, seg_md5) -> decrypted bytes（预解密小缓存）
+_ywz_gx_inflight = {}    # url -> Event（单飞）
+_ywz_gx_dec_params = [None]  # 最近一次解密参数 (cid, content)
 _ywz_gx_lock = _ywz_threading.Lock()
 
 
@@ -5019,21 +5019,55 @@ def _ywz_gx_install(mod):
                     time.sleep(0.3)
         raise last
 
+    def ttl_of(url, body):
+        if b'#EXT-X-STREAM-INF' in body[:2048]:
+            return 30
+        if '.m3u8' in url.split('?')[0].lower():
+            return 2.5
+        return 120
+
+    def store(url, body):
+        with _ywz_gx_lock:
+            _ywz_gx_cache[url] = (time.time(), body)
+            while len(_ywz_gx_cache) > 12:
+                oldest = min(_ywz_gx_cache,
+                             key=lambda k: _ywz_gx_cache[k][0])
+                del _ywz_gx_cache[oldest]
+
+    def pre_decrypt(body):
+        params = _ywz_gx_dec_params[0]
+        if not params:
+            return
+        cid, content = params
+        key = (cid, hashlib.md5(body).hexdigest())
+        with _ywz_gx_lock:
+            if key in _ywz_gx_dec_cache:
+                return
+        try:
+            out = orig_dec(body, cid, content)
+        except Exception:
+            return
+        with _ywz_gx_lock:
+            _ywz_gx_dec_cache[key] = out
+            while len(_ywz_gx_dec_cache) > 4:
+                _ywz_gx_dec_cache.pop(next(iter(_ywz_gx_dec_cache)))
+
     def prefetch(urls, headers):
-        for u in urls[-3:]:
+        todo = []
+        for u in urls[-2:]:
             with _ywz_gx_lock:
-                if u in _ywz_gx_cache or u in _ywz_gx_prefetching:
-                    continue
-                _ywz_gx_prefetching.add(u)
-            def run(u=u):
+                if u not in _ywz_gx_cache and u not in _ywz_gx_inflight:
+                    todo.append(u)
+        if not todo:
+            return
+        def run():
+            for u in todo:  # 串行1路，不抢前台宽带
                 try:
-                    gx_get(u, headers, 20)
+                    body = gx_get(u, headers, 20)
+                    pre_decrypt(body)
                 except Exception:
                     pass
-                finally:
-                    with _ywz_gx_lock:
-                        _ywz_gx_prefetching.discard(u)
-            _ywz_threading.Thread(target=run, daemon=True).start()
+        _ywz_threading.Thread(target=run, daemon=True).start()
 
     def gx_get(url, headers=None, timeout=12, data=None):
         if not is_gx(headers):
@@ -5041,24 +5075,41 @@ def _ywz_gx_install(mod):
         if data:
             return fetch(url, headers, timeout, data)
         is_pl = '.m3u8' in url.split('?')[0].lower()
-        with _ywz_gx_lock:
-            hit = _ywz_gx_cache.get(url)
-        if hit:
-            if b'#EXT-X-STREAM-INF' in hit[1][:2048]:
-                ttl = 30        # 主清单：子清单地址缓存
-            elif is_pl:
-                ttl = 2.5       # 子清单：挡播放器高频刷新两跳串行
-            else:
-                ttl = 120       # 分片不可变，按URL缓存
-            if time.time() - hit[0] < ttl:
-                return hit[1]
-        body = fetch(url, headers, timeout, data)
-        with _ywz_gx_lock:
-            _ywz_gx_cache[url] = (time.time(), body)
-            while len(_ywz_gx_cache) > 48:
-                oldest = min(_ywz_gx_cache,
-                             key=lambda k: _ywz_gx_cache[k][0])
-                del _ywz_gx_cache[oldest]
+        while True:
+            with _ywz_gx_lock:
+                hit = _ywz_gx_cache.get(url)
+                ev = _ywz_gx_inflight.get(url)
+                if hit and time.time() - hit[0] < ttl_of(url, hit[1]):
+                    body = hit[1]
+                    stale = time.time() - hit[0] > ttl_of(url, hit[1]) * 0.6
+                    if is_pl and stale and ev is None:
+                        ev2 = _ywz_threading.Event()
+                        _ywz_gx_inflight[url] = ev2
+                        _ywz_threading.Thread(
+                            target=_refresh, args=(url, headers, ev2),
+                            daemon=True).start()
+                    return body
+                if ev is not None:
+                    wait_ev = ev
+                else:
+                    wait_ev = None
+                    ev = _ywz_threading.Event()
+                    _ywz_gx_inflight[url] = ev
+            if wait_ev is not None:
+                wait_ev.wait(timeout + 5)  # 单飞：等在途拉取，不重复下载
+                with _ywz_gx_lock:
+                    hit = _ywz_gx_cache.get(url)
+                if hit:
+                    return hit[1]
+                continue
+            break
+        try:
+            body = fetch(url, headers, timeout, data)
+            store(url, body)
+        finally:
+            with _ywz_gx_lock:
+                _ywz_gx_inflight.pop(url, None)
+            ev.set()
         if is_pl and b'#EXTINF' in body:
             seg_urls = []
             for raw in body.decode('utf-8', 'replace').splitlines():
@@ -5069,18 +5120,33 @@ def _ywz_gx_install(mod):
                 prefetch(seg_urls, headers)
         return body
 
+    def _refresh(url, headers, ev):
+        try:
+            body = fetch(url, headers, 12, None)
+            store(url, body)
+            if b'#EXTINF' in body:
+                seg_urls = []
+                for raw in body.decode('utf-8', 'replace').splitlines():
+                    line = raw.strip()
+                    if line and not line.startswith('#'):
+                        seg_urls.append(_ywz_parse.urljoin(url, line))
+                if seg_urls:
+                    prefetch(seg_urls, headers)
+        except Exception:
+            pass
+        finally:
+            with _ywz_gx_lock:
+                _ywz_gx_inflight.pop(url, None)
+            ev.set()
+
     def gx_dec(seg, cid, content):
+        _ywz_gx_dec_params[0] = (cid, content)
         key = (cid, hashlib.md5(seg).hexdigest())
         with _ywz_gx_lock:
-            hit = _ywz_gx_dec_cache.get(key)
+            hit = _ywz_gx_dec_cache.pop(key, None)
         if hit is not None:
             return hit
-        out = orig_dec(seg, cid, content)
-        with _ywz_gx_lock:
-            _ywz_gx_dec_cache[key] = out
-            while len(_ywz_gx_dec_cache) > 16:
-                _ywz_gx_dec_cache.pop(next(iter(_ywz_gx_dec_cache)))
-        return out
+        return orig_dec(seg, cid, content)
 
     mod._df_get = gx_get
     mod._gx_dec = gx_dec

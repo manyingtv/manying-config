@@ -11,15 +11,6 @@
       "changeable": 1
     },
     {
-      "key": "XjProbe3",
-      "name": "新疆探针3",
-      "type": 3,
-      "api": "./py/新疆探针3.py",
-      "searchable": 0,
-      "quickSearch": 0,
-      "changeable": 1
-    },
-    {
       "key": "Gulu",
       "name": "咕噜app",
       "type": 3,

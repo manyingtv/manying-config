@@ -156,6 +156,16 @@
       "ext": "Juzhi"
     },
     {
+      "name": "🌍┃雪梨┃快速",
+      "key": "AppPtbXpguo",
+      "type": 3,
+      "api": "csp_AppPtbAmns",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1,
+      "ext": "Xpguo"
+    },
+    {
       "name": "🌍┃热播┃快速",
       "key": "Rbys",
       "type": 3,

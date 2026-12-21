@@ -3,8 +3,8 @@
 （playInfo取多节点、auth_key签名、逐节点验清单），每次resolve重新现签
 不进缓存。接口 resolve(台名)->官方清单地址，channels()->台名表。
 清单中转固定地址由调度探针做，分片直连官方。"""
-import gzip, hashlib, json, time, urllib.parse, urllib.request
-_cztvCHANNELS = [('cztv-101', '浙江卫视', '浙江地方', '101')]
+import gzip, hashlib, http.client, json, re, time, urllib.parse, urllib.request
+_cztvCHANNELS = [('cztv-101', '浙江卫视', '浙江地方', '101'), ('cztv-102', '钱江都市', '浙江地方', '102'), ('cztv-103', '浙江经济生活', '浙江地方', '103'), ('cztv-104', '浙江教科影视', '浙江地方', '104'), ('cztv-106', '浙江民生休闲', '浙江地方', '106'), ('cztv-107', '浙江新闻', '浙江地方', '107'), ('cztv-108', '浙江少儿', '浙江地方', '108'), ('cztv-110', '浙江国际', '浙江地方', '110'), ('cztv-112', '之江纪录', '浙江地方', '112')]
 _cztvUA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
            '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
 HEADERS = {'User-Agent': _cztvUA, 'Referer': 'https://www.cztv.com/'}

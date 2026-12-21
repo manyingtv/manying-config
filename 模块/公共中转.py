@@ -3927,11 +3927,8 @@ def _relay_unified_serve(handler, path):
         return handler._send(404, 'not found', 'text/plain')
     st = _relay_state_of(local)
     if name == 'index.m3u8':
-        # 照直签模块修法：调度服务端拉取(UA=qqlive)回非清单文本，
-        # 调度据此302到本relay固定地址，播放器直连中转清单，
-        # 绕开调度通用层改写/302跳清单。播放器UA非qqlive，照常出清单。
-        if (handler.headers.get('User-Agent') or '') == 'qqlive':
-            return handler._send(200, 'relay', 'text/plain')
+        # 36/78/93同款：relay清单对任何UA都出清单，不拦截qqlive。
+        # 调度点台302直达本relay，播放器UA可能是qqlive，拦截会回文本致2004。
         if local == 'cctv1':
             _diag_inc('index')
         ok = _relay_refresh(st)

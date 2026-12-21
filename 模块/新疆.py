@@ -460,5 +460,5 @@ def channels_all(): return list(CHANNELS_ALL)
 def resolve_sid(sid):
     for grp, nm, s in CHANNELS_ALL:
         if s == sid:
-            return (resolve(nm), globals().get('HEADERS', {}))
+            return (resolve(nm.replace(' -15', '')), globals().get('HEADERS', {}))
     return ('', {})

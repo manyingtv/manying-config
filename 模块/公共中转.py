@@ -8,7 +8,7 @@ from __future__ import annotations
 try:
     import sys as _self_sys, types as _self_types
     _self_mod = _self_types.ModuleType(__name__)
-    _self_mod.__dict__ = globals()
+    _self_mod.__dict__.update(globals())
     _self_sys.modules[__name__] = _self_mod
     globals().setdefault('__file__', __name__ + '.py')
 except Exception:
@@ -1387,10 +1387,9 @@ TRUE_4K_CHANNELS ={'cctv4k','cctv8k','cctv164k'}
 
 try:
     import sys as _dc_sys, types as _dc_types
-    if __name__ not in _dc_sys.modules:
-        _dc_m = _dc_types.ModuleType(__name__)
-        _dc_m.__dict__ = globals()
-        _dc_sys.modules[__name__] = _dc_m
+    _dc_m = _dc_types.ModuleType(__name__)
+    _dc_m.__dict__.update(globals())
+    _dc_sys.modules[__name__] = _dc_m
 except Exception:
     pass
 

@@ -3,7 +3,16 @@
 从93央卫浙54底子拆出，调度加载后起本机服务，坏了只换本文件。
 接口 start() 起服务，play_url(sid) 回本机中转地址，channels() 台表。"""
 from __future__ import annotations
-# 照93：调度exec前注册sys.modules，本模块不自注册覆盖。
+# 调度exec加载不注册sys.modules，dataclass按__module__找类型会落空；
+# 照93把本模块注册进去且指向活globals，后定义的类也能被找到。
+try:
+    import sys as _self_sys, types as _self_types
+    _self_mod = _self_types.ModuleType(__name__)
+    _self_mod.__dict__.update(globals())
+    _self_sys.modules[__name__] = _self_mod
+    globals().setdefault('__file__', __name__ + '.py')
+except Exception:
+    pass
 import base64
 import hashlib
 import http.client
@@ -512,31 +521,27 @@ def _zj_resolve(cid):
             return '', {}
     return '', {}
 
-# ---- 本地服务中转（央视频台）：播放器只碰本地，服务现签+拉清单+改写分片 ----
 import http.server as _relay_http
 
 _RELAY_PORT = 18978
-_relay_started = False
-_relay_lock = threading.Lock()
 
+_relay_started = False
+
+_relay_lock = threading.Lock()
 
 def _relay_b64e(s):
     return base64.urlsafe_b64encode(s.encode()).decode().rstrip('=')
 
-
 def _relay_b64d(s):
     return base64.urlsafe_b64decode(s + '=' * (-len(s) % 4)).decode()
 
-
 _relay_seg_header = {}
-
 
 def _relay_local(url, header=None):
     if header:
         with _relay_mlock:
             _relay_seg_header[url] = dict(header)
     return 'http://127.0.0.1:%d/seg?u=%s' % (_RELAY_PORT, _relay_b64e(url))
-
 
 def _relay_rewrite(text, base_url, header=None, direct=False):
     out = []
@@ -556,7 +561,6 @@ def _relay_rewrite(text, base_url, header=None, direct=False):
             out.append(abs_url if direct else _relay_local(abs_url, header))
     return '\n'.join(out) + '\n'
 
-
 def _relay_fetch(url, timeout=10, header=None):
     h = {'User-Agent': 'qqlive',
          'Referer': 'https://live.cctv.cn/',
@@ -567,6 +571,7 @@ def _relay_fetch(url, timeout=10, header=None):
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read(), r.headers.get('Content-Type', ''), r.geturl()
 
+_XQ_MODULES = []  # 拆分漏带：本模块只管ysp/zj，其它省走各自模块
 
 def _relay_resolve(vod_id):
     """任意台现签：返回 (url, header)。"""
@@ -592,12 +597,11 @@ def _relay_resolve(vod_id):
     except Exception:
         return '', {}
 
-
-# 官方清单同一地址只拉一次：缓存改写后清单，后台每5秒换票刷新
 _relay_manifest = {}   # cid -> {'url','body','at','access','refreshing'}
-_relay_seg_playlist = {}  # url -> rewritten body，只拉一次
-_relay_mlock = threading.Lock()
 
+_relay_seg_playlist = {}  # url -> rewritten body，只拉一次
+
+_relay_mlock = threading.Lock()
 
 def _relay_fetch_manifest_once(cid, url, header=None, force=False):
     """同一官方地址绝不重复拉；拉过直接回缓存。"""
@@ -620,7 +624,6 @@ def _relay_fetch_manifest_once(cid, url, header=None, force=False):
                                 'at': time.time(), 'access': time.time(),
                                 'refreshing': False}
     return body
-
 
 def _relay_refresh_loop(cid):
     """播放器在看时后台每5秒共享刷新：换票得新地址才拉清单。"""
@@ -654,7 +657,6 @@ def _relay_refresh_loop(cid):
             if st:
                 st['refreshing'] = True
 
-
 def _relay_manifest_body(cid):
     now = time.time()
     with _relay_mlock:
@@ -680,11 +682,9 @@ def _relay_manifest_body(cid):
                                  args=(cid,), daemon=True).start()
     return body
 
-
-# ---- 13台直签中转：主备试拉、子清单滚动刷新、冷却只拦现签 ----
 _relay_direct = {}  # cid -> {media, body, at, access, cooldown, target}
-_relay_direct_locks = {}
 
+_relay_direct_locks = {}
 
 def _relay_direct_lock(cid):
     with _relay_mlock:
@@ -693,7 +693,6 @@ def _relay_direct_lock(cid):
             lock = threading.Lock()
             _relay_direct_locks[cid] = lock
         return lock
-
 
 def _relay_direct_fetch_once(cid, force=False):
     """拉一轮清单：优先重拉已存子清单滚动推进，拉不到才现签新票。"""
@@ -755,11 +754,9 @@ def _relay_direct_fetch_once(cid, force=False):
             continue
     return ''
 
-
 def _relay_direct_body(cid):
     with _relay_direct_lock(cid):
         return _relay_direct_body_locked(cid)
-
 
 def _relay_direct_body_locked(cid):
     now = time.time()
@@ -787,7 +784,6 @@ def _relay_direct_body_locked(cid):
     with _relay_mlock:
         st = dict(_relay_direct.get(cid) or {})
     return st.get('body', '')
-
 
 class _RelayHandler(_relay_http.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -830,8 +826,6 @@ class _RelayHandler(_relay_http.BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             parsed = urllib.parse.urlparse(self.path)
-            if parsed.path in ('/__health', '/__diag'):
-                return self._send(200, diag(), 'text/plain; charset=utf-8')
             if parsed.path.startswith('/relay/'):
                 return _relay_unified_serve(self, parsed.path)
             if parsed.path.startswith(('/play/', '/ysp/')):
@@ -887,7 +881,6 @@ class _RelayHandler(_relay_http.BaseHTTPRequestHandler):
             except Exception:
                 pass
 
-
 def _relay_start():
     global _relay_started, _RELAY_PORT, _CAST_PORT, server_port
     with _relay_lock:
@@ -901,28 +894,30 @@ def _relay_start():
                 continue
             srv.daemon_threads = True
             _RELAY_PORT = port
-            # 8版：18978被93旧relay占时退18979+，分片改写端口必须跟实际端口，
-            # 否则清单分片指回旧服务（CCTV错误1）。_CAST_PORT在文件后段定义，
-            # 此处运行时赋值同步全局，后段默认值只在未起服务时生效。
-            _CAST_PORT = port
-            server_port = port
+            # 9版：relay退端口时同步cast端口，清单分片别指回旧服务
+            globals()['_CAST_PORT'] = port
+            globals()['server_port'] = port
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             _relay_started = True
             return True
         return False
 
-
-# ---- 投屏设备协议核心（央视26台，票据核心；交付走统一中转） ----
 import argparse, base64, binascii, collections, contextlib, dataclasses, datetime
+
 import gzip, hashlib, hmac as _hmac, http.client, http.cookiejar, json, math, os
+
 import random, re, secrets, socket, ssl, struct, sys, threading, time
+
 import urllib.error, urllib.parse, urllib.request, uuid
+
 from collections import deque
+
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 LINK_IDLE_TIMEOUT = 15.0
 
-# ---- pool.py 连接池移植（原版 transport 接线） ----
 import select as _select
+
 class _CastLease:
     def __init__(self,pool,key,connection,response,url):
         self.pool,self.key,self.connection,self.raw=pool,key,connection,response
@@ -947,6 +942,7 @@ class _CastLease:
         finally:self.pool.release(self.key,self.connection,reusable)
     def __enter__(self):return self
     def __exit__(self,*unused):self.close()
+
 class _CastPool:
     def __init__(self,idle_seconds=10,max_idle=4,max_active=8):
         self.idle_seconds=idle_seconds;self.max_idle=max_idle;self.max_active=max_active
@@ -1003,52 +999,87 @@ class _CastPool:
             for items in self.idle.values():
                 for connection,_ in items:connection.close()
             self.idle.clear()
+
 _cast_pool=_CastPool()
+
 class _CastPooledHTTPHandler(urllib.request.HTTPHandler):
     def __init__(self,pool):super().__init__();self.pool=pool
     def http_open(self,request):
         headers=dict(request.unredirected_hdrs)
         headers.update({k:v for k,v in request.headers.items() if k not in headers})
         return self.pool.open(request.full_url,request.get_method(),headers,request.data,request.timeout,scope='control')
+
 class _CastPooledHTTPSHandler(urllib.request.HTTPSHandler):
     def __init__(self,pool,context):super().__init__(context=context);self.pool=pool;self.context=context
     def https_open(self,request):
         headers=dict(request.unredirected_hdrs)
         headers.update({k:v for k,v in request.headers.items() if k not in headers})
         return self.pool.open(request.full_url,request.get_method(),headers,request.data,request.timeout,self.context,scope='control')
+
 server_port = 18978
+
 def set_cast_resolver_ready(ready):
     pass
+
 AK ='9f5c54c4ed0e50109b800f7e28fec205'
+
 RSA_PUBLIC_KEY_B64 ='MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkKeLy4ywWLSnBkwRyqYgF3HMIj05V5uuh5HjyEsZOWnu1NHu3jPQv3sr32wwQNYv5qapsNXmNgLUDHtgHZxqPQAYXltjSRc0qhcD286t62wOIHId8zXS3s1Jy4rgU4qjQWzI9rp/1sE0pMsmwTaJa4zuJ5iz8VwF8Av5oJ1k+HxY+/HLnjNlW1hmWLpuDYmkZYuAoTHa1VGeHQh9FEKI8ZcL3GTQphShUoC+Kg3P1hGUVTtCYapmzPS5lkAdwebuzwvTCfGiTErYZCnPBUSeV7BVlgjtLYIi29KvF0a8FHsJMfe/UdHcyW/RihsIYOtDQcRRpFGXyPXbVrzFJse24QIDAQAB'
+
 CLOUD_GET_URL ='https://ytpcloudws.cctv.cn/cloudps/wssapi/device/v2/get'
+
 CLOUD_REGISTER_URL ='https://ytpcloudws.cctv.cn/cloudps/wssapi/device/v2/register'
+
 APP_START_URL ='https://ytpaddr.cctv.cn/gsnw/api/app/start/v1/01'
+
 DRM_CONFIG_URL ='https://ytpaddr.cctv.cn/gsnw/drm/config/obtain/v1'
+
 VERSION_CONFIG_URL ='https://ytpaddr.cctv.cn/gsnw/version/config/obtain/v1'
+
 DICTIONARY_URL ='https://ytpaddr.cctv.cn/gsnw/player/dictionary/obtain/v1'
+
 INDEX_URL ='https://ytpaddr.cctv.cn/gsnw/api/index/v1/01'
+
 REPORT_SINGLE_URL ='https://ytpdata.cctv.cn/das/app/data/message/single'
+
 COLLECT_REPORT_URL ='https://collect.cctv.cn/cctvmobileinf/rest/cctv/receive/new/app'
+
 LIVE_V1_01_URL ='https://ytpaddr.cctv.cn/gsnw/api/live/v1/01'
+
 LIVE_V1_02_URL ='https://ytpaddr.cctv.cn/gsnw/api/live/v1/02'
+
 VDN_GETSTREAM_URL ='https://ytpvdn.cctv.cn/cctvmobileinf/rest/cctv/videoliveUrl/getstream'
+
 DEFAULT_LIVE_USER_ID ='BAEBFF2B-C516-4F34-ABC0-A824A6461CBD'
+
 DEFAULT_DEVICE_NAME ='央视频电视投屏助手'
+
 VDN_APP_NAME ='央视频电视投屏助手'
+
 REPORT_APP_KEY ='1178c84d-4818-44ff-b415-02106e87e144'
+
 COLLECT_SDK_VERSION ='1.0.0'
+
 DEFAULT_PAGE_NAME ='com.cctv.tv.mvp.ui.activity.MainActivity'
+
 DEFAULT_ACCEPT_LANGUAGE ='zh-CN,zh;q=0.8'
+
 RESULT_OK =0 
+
 RESULT_NEEDS_REGISTER =601 
+
 RESULT_GET_MISSING_OR_INVALID =2 
+
 RESULT_REGISTERED_ELSEWHERE =694 
+
 RESULT_REGISTER_RETRY_LATER =695 
+
 _SBOX =(99 ,124 ,119 ,123 ,242 ,107 ,111 ,197 ,48 ,1 ,103 ,43 ,254 ,215 ,171 ,118 ,202 ,130 ,201 ,125 ,250 ,89 ,71 ,240 ,173 ,212 ,162 ,175 ,156 ,164 ,114 ,192 ,183 ,253 ,147 ,38 ,54 ,63 ,247 ,204 ,52 ,165 ,229 ,241 ,113 ,216 ,49 ,21 ,4 ,199 ,35 ,195 ,24 ,150 ,5 ,154 ,7 ,18 ,128 ,226 ,235 ,39 ,178 ,117 ,9 ,131 ,44 ,26 ,27 ,110 ,90 ,160 ,82 ,59 ,214 ,179 ,41 ,227 ,47 ,132 ,83 ,209 ,0 ,237 ,32 ,252 ,177 ,91 ,106 ,203 ,190 ,57 ,74 ,76 ,88 ,207 ,208 ,239 ,170 ,251 ,67 ,77 ,51 ,133 ,69 ,249 ,2 ,127 ,80 ,60 ,159 ,168 ,81 ,163 ,64 ,143 ,146 ,157 ,56 ,245 ,188 ,182 ,218 ,33 ,16 ,255 ,243 ,210 ,205 ,12 ,19 ,236 ,95 ,151 ,68 ,23 ,196 ,167 ,126 ,61 ,100 ,93 ,25 ,115 ,96 ,129 ,79 ,220 ,34 ,42 ,144 ,136 ,70 ,238 ,184 ,20 ,222 ,94 ,11 ,219 ,224 ,50 ,58 ,10 ,73 ,6 ,36 ,92 ,194 ,211 ,172 ,98 ,145 ,149 ,228 ,121 ,231 ,200 ,55 ,109 ,141 ,213 ,78 ,169 ,108 ,86 ,244 ,234 ,101 ,122 ,174 ,8 ,186 ,120 ,37 ,46 ,28 ,166 ,180 ,198 ,232 ,221 ,116 ,31 ,75 ,189 ,139 ,138 ,112 ,62 ,181 ,102 ,72 ,3 ,246 ,14 ,97 ,53 ,87 ,185 ,134 ,193 ,29 ,158 ,225 ,248 ,152 ,17 ,105 ,217 ,142 ,148 ,155 ,30 ,135 ,233 ,206 ,85 ,40 ,223 ,140 ,161 ,137 ,13 ,191 ,230 ,66 ,104 ,65 ,153 ,45 ,15 ,176 ,84 ,187 ,22 )
+
 _RCON =(1 ,2 ,4 ,8 ,16 ,32 ,64 ,128 ,27 ,54 )
+
 def _xtime (a :int )->int :
     return (a <<1 ^283 )&255 if a &128 else a <<1 &255 
+
 def _aes256_key_schedule (key :bytes ):
     assert len (key )==32 
     w =[int .from_bytes (key [i :i +4 ],'big')for i in range (0 ,32 ,4 )]
@@ -1061,16 +1092,20 @@ def _aes256_key_schedule (key :bytes ):
             temp =_SBOX [temp >>24 &255 ]<<24 |_SBOX [temp >>16 &255 ]<<16 |_SBOX [temp >>8 &255 ]<<8 |_SBOX [temp &255 ]
         w .append (w [i -8 ]^temp )
     return [b''.join ((word .to_bytes (4 ,'big')for word in w [i :i +4 ]))for i in range (0 ,60 ,4 )]
+
 def _add_round_key (state ,rk :bytes ):
     for i in range (16 ):
         state [i ]^=rk [i ]
+
 def _sub_bytes (state ):
     for i in range (16 ):
         state [i ]=_SBOX [state [i ]]
+
 def _shift_rows (s ):
     s [1 ],s [5 ],s [9 ],s [13 ]=(s [5 ],s [9 ],s [13 ],s [1 ])
     s [2 ],s [6 ],s [10 ],s [14 ]=(s [10 ],s [14 ],s [2 ],s [6 ])
     s [3 ],s [7 ],s [11 ],s [15 ]=(s [15 ],s [3 ],s [7 ],s [11 ])
+
 def _mix_columns (s ):
     for c in range (4 ):
         a0 ,a1 ,a2 ,a3 =(s [4 *c ],s [4 *c +1 ],s [4 *c +2 ],s [4 *c +3 ])
@@ -1078,6 +1113,7 @@ def _mix_columns (s ):
         s [4 *c +1 ]=a0 ^_xtime (a1 )^(_xtime (a2 )^a2 )^a3 
         s [4 *c +2 ]=a0 ^a1 ^_xtime (a2 )^(_xtime (a3 )^a3 )
         s [4 *c +3 ]=_xtime (a0 )^a0 ^a1 ^a2 ^_xtime (a3 )
+
 def _aes256_encrypt_block_rk (rk :list ,block :bytes )->bytes :
     s =bytearray (block )
     _add_round_key (s ,rk [0 ])
@@ -1090,8 +1126,10 @@ def _aes256_encrypt_block_rk (rk :list ,block :bytes )->bytes :
     _shift_rows (s )
     _add_round_key (s ,rk [14 ])
     return bytes (s )
+
 def aes256_encrypt_block (key :bytes ,block :bytes )->bytes :
     return _aes256_encrypt_block_rk (_aes256_key_schedule (key ),block )
+
 def _gf_mult (x :int ,y :int )->int :
     r =299076299051606071403356588563077529600 
     z =0 
@@ -1105,6 +1143,7 @@ def _gf_mult (x :int ,y :int )->int :
             v >>=1 
         x =x <<1 &340282366920938463463374607431768211455 
     return z 
+
 def _ghash (h :int ,aad :bytes ,ct :bytes )->int :
     x =0 
     def _blocks (data :bytes ):
@@ -1120,9 +1159,11 @@ def _ghash (h :int ,aad :bytes ,ct :bytes )->int :
     lens =len (aad )*8 <<64 |len (ct )*8 
     x =_gf_mult (x ^lens ,h )
     return x 
+
 def _inc32 (block :bytes )->bytes :
     ctr =int .from_bytes (block [12 :],'big')
     return block [:12 ]+(ctr +1 &4294967295 ).to_bytes (4 ,'big')
+
 def _gctr_rk (rk :list ,icb :bytes ,data :bytes )->bytes :
     out =bytearray ()
     cb =icb 
@@ -1132,8 +1173,10 @@ def _gctr_rk (rk :list ,icb :bytes ,data :bytes )->bytes :
         out +=bytes ((a ^b for a ,b in zip (chunk ,ks )))
         cb =_inc32 (cb )
     return bytes (out )
+
 def _gctr (key :bytes ,icb :bytes ,data :bytes )->bytes :
     return _gctr_rk (_aes256_key_schedule (key ),icb ,data )
+
 def aes_gcm_encrypt (key :bytes ,nonce :bytes ,plaintext :bytes ,aad :bytes =b'')->bytes :
     assert len (key )==32 and len (nonce )==12 
     rk =_aes256_key_schedule (key )
@@ -1143,6 +1186,7 @@ def aes_gcm_encrypt (key :bytes ,nonce :bytes ,plaintext :bytes ,aad :bytes =b''
     s =_ghash (h ,aad ,ct ).to_bytes (16 ,'big')
     tag =bytes ((a ^b for a ,b in zip (_aes256_encrypt_block_rk (rk ,j0 ),s )))
     return ct +tag 
+
 def aes_gcm_decrypt (key :bytes ,nonce :bytes ,ct_and_tag :bytes ,aad :bytes =b'')->bytes :
     if len (ct_and_tag )<16 :
         raise ValueError ('AES-GCM payload too short')
@@ -1155,6 +1199,7 @@ def aes_gcm_decrypt (key :bytes ,nonce :bytes ,ct_and_tag :bytes ,aad :bytes =b'
     if not _hmac .compare_digest (tag ,expect ):
         raise ValueError ('AES-GCM decrypt failed')
     return _gctr_rk (rk ,_inc32 (j0 ),ct )
+
 def _mgf1_sha256 (seed :bytes ,length :int )->bytes :
     out =bytearray ()
     counter =0 
@@ -1162,6 +1207,7 @@ def _mgf1_sha256 (seed :bytes ,length :int )->bytes :
         out +=hashlib .sha256 (seed +counter .to_bytes (4 ,'big')).digest ()
         counter +=1 
     return bytes (out [:length ])
+
 def _oaep_encode_sha256 (message :bytes ,k :int ,seed :bytes )->bytes :
     hlen =32 
     if len (message )>k -2 *hlen -2 :
@@ -1174,6 +1220,7 @@ def _oaep_encode_sha256 (message :bytes ,k :int ,seed :bytes )->bytes :
     seed_mask =_mgf1_sha256 (masked_db ,hlen )
     masked_seed =bytes ((a ^b for a ,b in zip (seed ,seed_mask )))
     return b'\x00'+masked_seed +masked_db 
+
 def _der_read_tlv (der :bytes ,pos :int ):
     assert der [pos ]==48 ,'expected SEQUENCE'
     pos +=1 
@@ -1187,6 +1234,7 @@ def _der_read_tlv (der :bytes ,pos :int ):
         items .append ((tag ,der [pos :pos +ln2 ]))
         pos +=ln2 
     return items 
+
 def _der_read_len (der :bytes ,pos :int ):
     first =der [pos ]
     pos +=1 
@@ -1194,8 +1242,10 @@ def _der_read_len (der :bytes ,pos :int ):
         return (first ,pos )
     n =first &127 
     return (int .from_bytes (der [pos :pos +n ],'big'),pos +n )
+
 def _der_read_int (raw :bytes )->int :
     return int .from_bytes (raw ,'big')
+
 def parse_spki_rsa_pubkey (der :bytes ):
     outer =_der_read_tlv (der ,0 )
     bitstring =outer [1 ][1 ]
@@ -1204,6 +1254,7 @@ def parse_spki_rsa_pubkey (der :bytes ):
     n =_der_read_int (inner [0 ][1 ])
     e =_der_read_int (inner [1 ][1 ])
     return (n ,e )
+
 def rsa_oaep_sha256_encrypt (der :bytes ,message :bytes ,seed :bytes )->bytes :
     n ,e =parse_spki_rsa_pubkey (der )
     k =(n .bit_length ()+7 )//8 
@@ -1211,23 +1262,34 @@ def rsa_oaep_sha256_encrypt (der :bytes ,message :bytes ,seed :bytes )->bytes :
     m =int .from_bytes (em ,'big')
     c =pow (m ,e ,n )
     return c .to_bytes (k ,'big')
+
 class YsptpError (Exception ):
     pass 
+
 def now_f64 ()->float :
     return time .time ()
+
 def current_time_ms ()->int :
     return int (now_f64 ()*1000.0 )
+
 def rust_round (x :float )->float :
     return math .floor (x +0.5 )
+
 def sha1_upper (value :str )->str :
     return hashlib .sha1 (value .encode ('utf-8')).hexdigest ().upper ()
+
 def sha256_hex (value :str )->str :
     return hashlib .sha256 (value .encode ('utf-8')).hexdigest ()
+
 def md5_hex (value :str )->str :
     return hashlib .md5 (value .encode ('utf-8')).hexdigest ()
+
 global_log_ring =collections .deque (maxlen =120 )
+
 _log_cast_lock =threading .Lock ()
+
 _last_log_times ={}
+
 def log (msg ,min_interval =0.0 ):
     now =time .time ()
     clean_msg =str (msg ).strip ()
@@ -1244,27 +1306,34 @@ def log (msg ,min_interval =0.0 ):
         line ='[%s] %s'%(time .strftime ('%H:%M:%S'),clean_msg )
         global_log_ring .append (line )
     print (line ,flush =True )
+
 def java_string_hashcode (value :str )->int :
     h =0 
     for ch in value :
         h =h *31 +ord (ch )&4294967295 
     return h -4294967296 if h &2147483648 else h 
+
 def java_uuid_from_hashes (msb_hash :int ,lsb_hash :int )->str :
     msb =msb_hash &18446744073709551615 
     lsb =lsb_hash &18446744073709551615 
     return f'{msb <<64 |lsb :032x}'
+
 def native_day0_ms (now_s :int )->int :
     return 86400000 *((now_s +28800 )//86400 )-28800000 
+
 def compute_fingerprint (x_uid :str ,now_ms :int ):
     day0_ms =native_day0_ms (now_ms //1000 )
     first =sha256_hex (f'{AK }{x_uid }{now_ms }{day0_ms }')
     return (sha256_hex (first ),now_ms ,day0_ms )
+
 def random_hex_string (length :int )->str :
     return ''.join ((secrets .choice ('0123456789abcdef')for _ in range (length )))
+
 def random_mac_address ()->str :
     raw =bytearray (secrets .token_bytes (6 ))
     raw [0 ]=(raw [0 ]|2 )&254 
     return ':'.join ((f'{b :02x}'for b in raw ))
+
 def sanitize_profile_id (value :str )->str :
     out =[]
     last_underscore =False 
@@ -1276,30 +1345,39 @@ def sanitize_profile_id (value :str )->str :
             out .append ('_')
             last_underscore =True 
     return ''.join (out ).strip ('_')
+
 def resolution_from_screen_param (screen_param :str )->str :
     parts =screen_param .split ('-')
     if len (parts )>=2 and parts [0 ]and parts [1 ]:
         return f'{parts [0 ]}*{parts [1 ]}'
     return '3840*2160'
+
 def channels ():
     return [('cctv1','Live1717729995180256'),('cctv2','Live1718261577870260'),('cctv3','Live1718261955077261'),('cctv4','Live1718276148119264'),('cctv5','Live1719474204987287'),('cctv5p','Live1719473996025286'),('cctv7','Live1718276412224269'),('cctv8','Live1718276458899270'),('cctv9','Live1718276503187272'),('cctv10','Live1718276550002273'),('cctv11','Live1718276603690275'),('cctv12','Live1718276623932276'),('cctv13','Live1718276575708274'),('cctv14','Live1718276498748271'),('cctv15','Live1718276319614267'),('cctv16','Live1718276256572265'),('cctv17','Live1718276138318263'),('cctv4k','Live1767871224782105'),('cctv8k','Live1688400593818102'),('cctv164k','Live1704966749996185'),('cgtn','Live1719392219423280'),('cgtnfr','Live1719392670442283'),('cgtnru','Live1719392779653284'),('cgtnar','Live1719392885692285'),('cgtnes','Live1719392560433282'),('cgtndoc','Live1719392360336281')]
+
 def channel_by_name (name :str ):
     for c ,live_id in channels ():
         if c ==name :
             return live_id 
     return None 
+
 def has_http_400 (lower :str )->bool :
     return 'http 400'in lower or 'status=400'in lower 
+
 def is_session_core_http_400 (lower :str )->bool :
     return has_http_400 (lower )and any ((needle in lower for needle in ('app/start','live/v1/01','live/v1/02','vdn','heartbeat')))
+
 def is_control_plane_http_400 (lower :str )->bool :
     return has_http_400 (lower )and any ((needle in lower for needle in ('app/start','dictionary','app event','page event','cloud_get','cloud get','cloud_register','cloud register','device info','heartbeat','index','drm config','version config','live/v1/01','live/v1/02','vdn','collect report')))
+
 def is_session_invalidating_error (message :str )->bool :
     lower =message .lower ()
     return 'app/start'in lower or 'decrypt'in lower or 'session_key'in lower or ('missing encrypted session key'in lower )or is_session_core_http_400 (lower )or ('live/v1/01 http 400'in lower )or ('live/v1/01 http 401'in lower )or ('live/v1/01 http 403'in lower )or ('live/v1/02 http 400'in lower )or ('live/v1/02 http 401'in lower )or ('live/v1/02 http 403'in lower )or ('vdn http 400'in lower )or ('vdn http 401'in lower )or ('vdn http 403'in lower )or ('内部错误'in lower )or ('no usable url'in lower )or ('missing videos'in lower )
+
 def is_identity_recoverable_error (message :str )->bool :
     lower =message .lower ()
     return is_session_invalidating_error (message )or is_control_plane_http_400 (lower )or 'upstream m3u8 http 400'in lower or ('upstream m3u8 http 401'in lower )or ('upstream m3u8 http 403'in lower )or ('upstream m3u8 http 404'in lower )or ('playlist response missing'in lower )or ('invalid playlist status'in lower )or ('connection reset'in lower )or ('connection refused'in lower )or ('operation timed out'in lower )or ('timed out'in lower )or ('network is unreachable'in lower )or ('nodename nor servname'in lower )or ('failed to lookup address'in lower )
+
 def normalize_channel (raw :str )->str :
     key =raw .strip ().strip ('/').lower ()
     if key .endswith ('.m3u8'):
@@ -1307,8 +1385,18 @@ def normalize_channel (raw :str )->str :
     if key in ('cctv16-4k','cctv16_4k','cctv16/4k','cctv16(4k)'):
         return 'cctv164k'
     return key 
+
 TRUE_4K_CHANNELS ={'cctv4k','cctv8k','cctv164k'}
-@dataclasses .dataclass 
+
+try:
+    import sys as _dc_sys, types as _dc_types
+    _dc_m = _dc_types.ModuleType(__name__)
+    _dc_m.__dict__.update(globals())
+    _dc_sys.modules[__name__] = _dc_m
+except Exception:
+    pass
+
+@dataclasses.dataclass
 class DeviceProfile :
     android_id :str =''
     mac :str =''
@@ -1331,7 +1419,8 @@ class DeviceProfile :
     @classmethod 
     def from_dict (cls ,d :dict )->'DeviceProfile':
         return cls (**{f .name :str (d .get (f .name ,''))for f in dataclasses .fields (cls )})
-@dataclasses .dataclass 
+
+@dataclasses.dataclass
 class DeviceState :
     schema_version :int =1 
     profile_source :str =''
@@ -1342,13 +1431,15 @@ class DeviceState :
     cloud_guid :str =''
     registered_at :float =0.0 
     updated_at :float =0.0 
-@dataclasses .dataclass 
+
+@dataclasses.dataclass
 class Identity :
     x_uid :str =''
     x_fingerprint :str =''
     fingerprint_timestamp_ms :int =0 
     headers :dict =dataclasses .field (default_factory =dict )
-@dataclasses .dataclass 
+
+@dataclasses.dataclass
 class ChannelEntry :
     channel :str =''
     live_id :str =''
@@ -1379,7 +1470,8 @@ class ChannelEntry :
                 v =dict (v )if isinstance (v ,dict )else {}
             kwargs [f .name ]=v 
         return cls (**kwargs )
-@dataclasses .dataclass 
+
+@dataclasses.dataclass
 class PlaylistCacheEntry :
     body :str =''
     content_type :str =''
@@ -1389,23 +1481,28 @@ class PlaylistCacheEntry :
     android_id :str =''
     proxy_origin :str =''
     proxy_prefix :str =''
-@dataclasses .dataclass 
+
+@dataclasses.dataclass
 class PlaylistCacheProbe :
     state :str =''
     age_ms :int |None =None 
-@dataclasses .dataclass 
+
+@dataclasses.dataclass
 class AppStartResult :
     session_key :str =''
-@dataclasses .dataclass 
+
+@dataclasses.dataclass
 class Live01Result :
     live_url :str =''
     rate :str =''
     rate_name :str =''
-@dataclasses .dataclass 
+
+@dataclasses.dataclass
 class VdnGetStreamResult :
     final_url :str =''
     app_sign :str =''
     app_random_str :str =''
+
 def inspect_playlist_cache (cached ,entry :ChannelEntry ,proxy_origin :str ,proxy_prefix ,now :float )->PlaylistCacheProbe :
     if cached is None :
         return PlaylistCacheProbe (state ='miss:not_found',age_ms =None )
@@ -1431,20 +1528,25 @@ def inspect_playlist_cache (cached ,entry :ChannelEntry ,proxy_origin :str ,prox
     if not reasons :
         reasons .append ('unknown')
     return PlaylistCacheProbe (state ='miss:'+'+'.join (reasons ),age_ms =age_ms )
+
 DEVICE_PROFILE_POOL =[{'source':'sony_8k_pool.XR-85Z9K','brand':'Sony','manufacturer':'Sony','model':'XR-85Z9K','report_model':'XR85Z9K','hardware':'mt5895','board':'mt5895','version_id':'SONYTV.2022.XR_85Z9K','screen_param':'7680-4320-280','cast_model':'XR-85Z9K'},{'source':'sony_8k_pool.XR-75Z9K','brand':'Sony','manufacturer':'Sony','model':'XR-75Z9K','report_model':'XR75Z9K','hardware':'mt5895','board':'mt5895','version_id':'SONYTV.2022.XR_75Z9K','screen_param':'7680-4320-260','cast_model':'XR-75Z9K'},{'source':'sony_8k_pool.XR-85Z9J','brand':'Sony','manufacturer':'Sony','model':'XR-85Z9J','report_model':'XR85Z9J','hardware':'mt5895','board':'mt5895','version_id':'SONYTV.2021.XR_85Z9J','screen_param':'7680-4320-280','cast_model':'XR-85Z9J'},{'source':'sony_8k_pool.XR-75Z9J','brand':'Sony','manufacturer':'Sony','model':'XR-75Z9J','report_model':'XR75Z9J','hardware':'mt5895','board':'mt5895','version_id':'SONYTV.2021.XR_75Z9J','screen_param':'7680-4320-260','cast_model':'XR-75Z9J'},{'source':'sony_8k_pool.KD-98ZG9','brand':'Sony','manufacturer':'Sony','model':'KD-98ZG9','report_model':'KD98ZG9','hardware':'mt5893','board':'mt5893','version_id':'SONYTV.2019.KD_98ZG9','screen_param':'7680-4320-320','cast_model':'KD-98ZG9'},{'source':'sony_8k_pool.KD-85ZG9','brand':'Sony','manufacturer':'Sony','model':'KD-85ZG9','report_model':'KD85ZG9','hardware':'mt5893','board':'mt5893','version_id':'SONYTV.2019.KD_85ZG9','screen_param':'7680-4320-280','cast_model':'KD-85ZG9'},{'source':'sony_8k_pool.KD-85ZH8','brand':'Sony','manufacturer':'Sony','model':'KD-85ZH8','report_model':'KD85ZH8','hardware':'mt5893','board':'mt5893','version_id':'SONYTV.2020.KD_85ZH8','screen_param':'7680-4320-280','cast_model':'KD-85ZH8'},{'source':'sony_8k_pool.KD-75ZH8','brand':'Sony','manufacturer':'Sony','model':'KD-75ZH8','report_model':'KD75ZH8','hardware':'mt5893','board':'mt5893','version_id':'SONYTV.2020.KD_75ZH8','screen_param':'7680-4320-260','cast_model':'KD-75ZH8'},{'source':'samsung_8k_pool.QA85QN900A','brand':'Samsung','manufacturer':'Samsung','model':'QA85QN900A','report_model':'QA85QN900A','hardware':'s5e9925','board':'neo8k','version_id':'SAMSUNGTV.2021.QN900A','screen_param':'7680-4320-280','cast_model':'QA85QN900A'},{'source':'samsung_8k_pool.QA75QN900A','brand':'Samsung','manufacturer':'Samsung','model':'QA75QN900A','report_model':'QA75QN900A','hardware':'s5e9925','board':'neo8k','version_id':'SAMSUNGTV.2021.QN900A','screen_param':'7680-4320-260','cast_model':'QA75QN900A'},{'source':'samsung_8k_pool.QA85QN900B','brand':'Samsung','manufacturer':'Samsung','model':'QA85QN900B','report_model':'QA85QN900B','hardware':'s5e9925','board':'neo8k','version_id':'SAMSUNGTV.2022.QN900B','screen_param':'7680-4320-280','cast_model':'QA85QN900B'},{'source':'samsung_8k_pool.QA75QN900B','brand':'Samsung','manufacturer':'Samsung','model':'QA75QN900B','report_model':'QA75QN900B','hardware':'s5e9925','board':'neo8k','version_id':'SAMSUNGTV.2022.QN900B','screen_param':'7680-4320-260','cast_model':'QA75QN900B'},{'source':'samsung_8k_pool.QA85QN900C','brand':'Samsung','manufacturer':'Samsung','model':'QA85QN900C','report_model':'QA85QN900C','hardware':'s5e9935','board':'neo8k','version_id':'SAMSUNGTV.2023.QN900C','screen_param':'7680-4320-280','cast_model':'QA85QN900C'},{'source':'samsung_8k_pool.QA75QN900C','brand':'Samsung','manufacturer':'Samsung','model':'QA75QN900C','report_model':'QA75QN900C','hardware':'s5e9935','board':'neo8k','version_id':'SAMSUNGTV.2023.QN900C','screen_param':'7680-4320-260','cast_model':'QA75QN900C'},{'source':'samsung_8k_pool.QA85QN900D','brand':'Samsung','manufacturer':'Samsung','model':'QA85QN900D','report_model':'QA85QN900D','hardware':'s5e9945','board':'neo8k','version_id':'SAMSUNGTV.2024.QN900D','screen_param':'7680-4320-280','cast_model':'QA85QN900D'},{'source':'samsung_8k_pool.QA98QN990C','brand':'Samsung','manufacturer':'Samsung','model':'QA98QN990C','report_model':'QA98QN990C','hardware':'s5e9935','board':'neo8k','version_id':'SAMSUNGTV.2023.QN990C','screen_param':'7680-4320-320','cast_model':'QA98QN990C'},{'source':'samsung_8k_pool.QA85QN800C','brand':'Samsung','manufacturer':'Samsung','model':'QA85QN800C','report_model':'QA85QN800C','hardware':'s5e9935','board':'neo8k','version_id':'SAMSUNGTV.2023.QN800C','screen_param':'7680-4320-280','cast_model':'QA85QN800C'},{'source':'samsung_8k_pool.QA75QN800D','brand':'Samsung','manufacturer':'Samsung','model':'QA75QN800D','report_model':'QA75QN800D','hardware':'s5e9945','board':'neo8k','version_id':'SAMSUNGTV.2024.QN800D','screen_param':'7680-4320-260','cast_model':'QA75QN800D'},{'source':'lg_8k_pool.OLED88Z1PCA','brand':'LG','manufacturer':'LGE','model':'OLED88Z1PCA','report_model':'OLED88Z1PCA','hardware':'alpha9gen4','board':'lg8k','version_id':'LGTV.2021.OLED88Z1','screen_param':'7680-4320-320','cast_model':'OLED88Z1PCA'},{'source':'lg_8k_pool.OLED77Z1PCA','brand':'LG','manufacturer':'LGE','model':'OLED77Z1PCA','report_model':'OLED77Z1PCA','hardware':'alpha9gen4','board':'lg8k','version_id':'LGTV.2021.OLED77Z1','screen_param':'7680-4320-260','cast_model':'OLED77Z1PCA'},{'source':'lg_8k_pool.OLED88Z2PCA','brand':'LG','manufacturer':'LGE','model':'OLED88Z2PCA','report_model':'OLED88Z2PCA','hardware':'alpha9gen5','board':'lg8k','version_id':'LGTV.2022.OLED88Z2','screen_param':'7680-4320-320','cast_model':'OLED88Z2PCA'},{'source':'lg_8k_pool.OLED77Z2PCA','brand':'LG','manufacturer':'LGE','model':'OLED77Z2PCA','report_model':'OLED77Z2PCA','hardware':'alpha9gen5','board':'lg8k','version_id':'LGTV.2022.OLED77Z2','screen_param':'7680-4320-260','cast_model':'OLED77Z2PCA'},{'source':'lg_8k_pool.OLED88Z3PCA','brand':'LG','manufacturer':'LGE','model':'OLED88Z3PCA','report_model':'OLED88Z3PCA','hardware':'alpha9gen6','board':'lg8k','version_id':'LGTV.2023.OLED88Z3','screen_param':'7680-4320-320','cast_model':'OLED88Z3PCA'},{'source':'lg_8k_pool.OLED77Z3PCA','brand':'LG','manufacturer':'LGE','model':'OLED77Z3PCA','report_model':'OLED77Z3PCA','hardware':'alpha9gen6','board':'lg8k','version_id':'LGTV.2023.OLED77Z3','screen_param':'7680-4320-260','cast_model':'OLED77Z3PCA'},{'source':'lg_8k_pool.OLED88Z4PCA','brand':'LG','manufacturer':'LGE','model':'OLED88Z4PCA','report_model':'OLED88Z4PCA','hardware':'alpha9gen7','board':'lg8k','version_id':'LGTV.2024.OLED88Z4','screen_param':'7680-4320-320','cast_model':'OLED88Z4PCA'},{'source':'lg_8k_pool.86QNED99','brand':'LG','manufacturer':'LGE','model':'86QNED99','report_model':'86QNED99','hardware':'alpha9gen4','board':'lg8k','version_id':'LGTV.2021.86QNED99','screen_param':'7680-4320-300','cast_model':'86QNED99'},{'source':'sony_4k_pool.XR-85X95K','brand':'Sony','manufacturer':'Sony','model':'XR-85X95K','report_model':'XR85X95K','hardware':'mt5895','board':'mt5895','version_id':'SONYTV.2022.XR_85X95K','screen_param':'3840-2160-300','cast_model':'XR-85X95K'},{'source':'sony_4k_pool.XR-75X95K','brand':'Sony','manufacturer':'Sony','model':'XR-75X95K','report_model':'XR75X95K','hardware':'mt5895','board':'mt5895','version_id':'SONYTV.2022.XR_75X95K','screen_param':'3840-2160-280','cast_model':'XR-75X95K'},{'source':'sony_4k_pool.XR-65X90K','brand':'Sony','manufacturer':'Sony','model':'XR-65X90K','report_model':'XR65X90K','hardware':'mt5895','board':'mt5895','version_id':'SONYTV.2022.XR_65X90K','screen_param':'3840-2160-260','cast_model':'XR-65X90K'},{'source':'sony_4k_pool.XR-55X90K','brand':'Sony','manufacturer':'Sony','model':'XR-55X90K','report_model':'XR55X90K','hardware':'mt5895','board':'mt5895','version_id':'SONYTV.2022.XR_55X90K','screen_param':'3840-2160-240','cast_model':'XR-55X90K'},{'source':'sony_4k_pool.XR-65A95K','brand':'Sony','manufacturer':'Sony','model':'XR-65A95K','report_model':'XR65A95K','hardware':'mt5895','board':'mt5895','version_id':'SONYTV.2022.XR_65A95K','screen_param':'3840-2160-260','cast_model':'XR-65A95K'},{'source':'samsung_4k_pool.QA85QN90C','brand':'Samsung','manufacturer':'Samsung','model':'QA85QN90C','report_model':'QA85QN90C','hardware':'s5e9935','board':'neo4k','version_id':'SAMSUNGTV.2023.QN90C','screen_param':'3840-2160-300','cast_model':'QA85QN90C'},{'source':'samsung_4k_pool.QA75QN90C','brand':'Samsung','manufacturer':'Samsung','model':'QA75QN90C','report_model':'QA75QN90C','hardware':'s5e9935','board':'neo4k','version_id':'SAMSUNGTV.2023.QN90C','screen_param':'3840-2160-280','cast_model':'QA75QN90C'},{'source':'samsung_4k_pool.QA65QN90C','brand':'Samsung','manufacturer':'Samsung','model':'QA65QN90C','report_model':'QA65QN90C','hardware':'s5e9935','board':'neo4k','version_id':'SAMSUNGTV.2023.QN90C','screen_param':'3840-2160-260','cast_model':'QA65QN90C'},{'source':'samsung_4k_pool.QA55QN90C','brand':'Samsung','manufacturer':'Samsung','model':'QA55QN90C','report_model':'QA55QN90C','hardware':'s5e9935','board':'neo4k','version_id':'SAMSUNGTV.2023.QN90C','screen_param':'3840-2160-240','cast_model':'QA55QN90C'},{'source':'samsung_4k_pool.QA65S95C','brand':'Samsung','manufacturer':'Samsung','model':'QA65S95C','report_model':'QA65S95C','hardware':'s5e9935','board':'oled4k','version_id':'SAMSUNGTV.2023.S95C','screen_param':'3840-2160-260','cast_model':'QA65S95C'},{'source':'lg_4k_pool.OLED83C3PCA','brand':'LG','manufacturer':'LGE','model':'OLED83C3PCA','report_model':'OLED83C3PCA','hardware':'alpha9gen6','board':'lg4k','version_id':'LGTV.2023.OLED83C3','screen_param':'3840-2160-300','cast_model':'OLED83C3PCA'},{'source':'lg_4k_pool.OLED77C3PCA','brand':'LG','manufacturer':'LGE','model':'OLED77C3PCA','report_model':'OLED77C3PCA','hardware':'alpha9gen6','board':'lg4k','version_id':'LGTV.2023.OLED77C3','screen_param':'3840-2160-280','cast_model':'OLED77C3PCA'},{'source':'lg_4k_pool.OLED65C3PCA','brand':'LG','manufacturer':'LGE','model':'OLED65C3PCA','report_model':'OLED65C3PCA','hardware':'alpha9gen6','board':'lg4k','version_id':'LGTV.2023.OLED65C3','screen_param':'3840-2160-260','cast_model':'OLED65C3PCA'},{'source':'lg_4k_pool.OLED55C3PCA','brand':'LG','manufacturer':'LGE','model':'OLED55C3PCA','report_model':'OLED55C3PCA','hardware':'alpha9gen6','board':'lg4k','version_id':'LGTV.2023.OLED55C3','screen_param':'3840-2160-240','cast_model':'OLED55C3PCA'},{'source':'lg_4k_pool.86QNED90','brand':'LG','manufacturer':'LGE','model':'86QNED90','report_model':'86QNED90','hardware':'alpha7gen5','board':'lg4k','version_id':'LGTV.2022.86QNED90','screen_param':'3840-2160-300','cast_model':'86QNED90'},{'source':'tcl_8k_pool.85X925PRO','brand':'TCL','manufacturer':'TCL','model':'85X925 PRO','report_model':'85X925PRO','hardware':'mt9615','board':'tcl8k','version_id':'TCLTV.2021.X925PRO','screen_param':'7680-4320-280','cast_model':'85X925 PRO'},{'source':'tcl_8k_pool.75X925PRO','brand':'TCL','manufacturer':'TCL','model':'75X925 PRO','report_model':'75X925PRO','hardware':'mt9615','board':'tcl8k','version_id':'TCLTV.2021.X925PRO','screen_param':'7680-4320-260','cast_model':'75X925 PRO'},{'source':'tcl_4k_pool.85C845','brand':'TCL','manufacturer':'TCL','model':'85C845','report_model':'85C845','hardware':'mt9615','board':'tcl4k','version_id':'TCLTV.2023.C845','screen_param':'3840-2160-300','cast_model':'85C845'},{'source':'tcl_4k_pool.75C845','brand':'TCL','manufacturer':'TCL','model':'75C845','report_model':'75C845','hardware':'mt9615','board':'tcl4k','version_id':'TCLTV.2023.C845','screen_param':'3840-2160-280','cast_model':'75C845'},{'source':'tcl_4k_pool.65C845','brand':'TCL','manufacturer':'TCL','model':'65C845','report_model':'65C845','hardware':'mt9615','board':'tcl4k','version_id':'TCLTV.2023.C845','screen_param':'3840-2160-260','cast_model':'65C845'},{'source':'tcl_4k_pool.75C745','brand':'TCL','manufacturer':'TCL','model':'75C745','report_model':'75C745','hardware':'mt9615','board':'tcl4k','version_id':'TCLTV.2023.C745','screen_param':'3840-2160-280','cast_model':'75C745'},{'source':'tcl_4k_pool.65C745','brand':'TCL','manufacturer':'TCL','model':'65C745','report_model':'65C745','hardware':'mt9615','board':'tcl4k','version_id':'TCLTV.2023.C745','screen_param':'3840-2160-260','cast_model':'65C745'},{'source':'changhong_4k_pool.U65G7','brand':'CHANGHONG','manufacturer':'CHANGHONG','model':'U65G7','report_model':'U65G7','hardware':'mt9632','board':'changhong4k','version_id':'CHANGHONGTV.2022.U65G7','screen_param':'3840-2160-260','cast_model':'U65G7'},{'source':'changhong_4k_pool.U55G7','brand':'CHANGHONG','manufacturer':'CHANGHONG','model':'U55G7','report_model':'U55G7','hardware':'mt9632','board':'changhong4k','version_id':'CHANGHONGTV.2022.U55G7','screen_param':'3840-2160-240','cast_model':'U55G7'},{'source':'changhong_4k_pool.L55QCN1','brand':'CHANGHONG','manufacturer':'CHANGHONG','model':'L55QCN1','report_model':'L55QCN1','hardware':'mt9632','board':'changhong4k','version_id':'CHANGHONGTV.2021.L55QCN1','screen_param':'3840-2160-240','cast_model':'L55QCN1'},{'source':'changhong_4k_pool.U43QCN1','brand':'CHANGHONG','manufacturer':'CHANGHONG','model':'U43QCN1','report_model':'U43QCN1','hardware':'mt9632','board':'changhong4k','version_id':'CHANGHONGTV.2021.U43QCN1','screen_param':'3840-2160-220','cast_model':'U43QCN1'},{'source':'changhong_4k_pool.UD65YC5500UA','brand':'CHANGHONG','manufacturer':'CHANGHONG','model':'UD65YC5500UA','report_model':'UD65YC5500UA','hardware':'mt9632','board':'changhong4k','version_id':'CHANGHONGTV.2020.UD65YC5500UA','screen_param':'3840-2160-260','cast_model':'UD65YC5500UA'}]
+
 def random_device_template ()->dict :
     pool_8k =[t for t in DEVICE_PROFILE_POOL if '8k'in t .get ('source','')]
     return secrets .choice (pool_8k if pool_8k else DEVICE_PROFILE_POOL )
+
 def device_profile_from_template (template :dict ,android_id :str ,mac :str )->DeviceProfile :
     brand_id =sanitize_profile_id (template ['brand'])
     model_id =sanitize_profile_id (template ['model'])
     device =f'{brand_id }_{model_id }'
     product =f'{brand_id }_{model_id }'
     return DeviceProfile (android_id =android_id ,mac =mac ,hardware =template ['hardware'],board =template ['board'],brand =template ['brand'],device =device ,manufacturer =template ['manufacturer'],model =template ['model'],product =product ,tags ='release-keys',build_type ='user',user ='build',resolution =resolution_from_screen_param (template ['screen_param']),display =f"{template ['model']}-user 13 {template ['version_id']} 2024 release-keys",version_id =template ['version_id'],host =f'{brand_id }-tv-build',fingerprint =f"{template ['manufacturer']}/{product }/{device }:13/{template ['version_id']}/2024:user/release-keys",report_model =template ['report_model'])
+
 def default_device_state ()->DeviceState :
     template =random_device_template ()
     profile =device_profile_from_template (template ,random_hex_string (16 ),random_mac_address ())
     return DeviceState (schema_version =1 ,profile_source =template ['source'],profile =profile ,screen_param =template ['screen_param'],cast_model =template ['cast_model'],x_uid =compute_x_uid (profile ),cloud_guid ='',registered_at =0.0 ,updated_at =now_f64 ())
+
 def create_and_save_new_device (path :str )->DeviceState :
     new_state =default_device_state ()
     new_state .updated_at =now_f64 ()
@@ -1453,8 +1555,10 @@ def create_and_save_new_device (path :str )->DeviceState :
     except OSError :
         pass 
     return new_state 
+
 def binary_dir ()->str :
     return os .path .dirname (os .path .abspath (__file__ ))or '.'
+
 def load_device_state (path :str ):
     try :
         with open (path ,encoding ='utf-8')as f :
@@ -1478,6 +1582,7 @@ def load_device_state (path :str ):
     if not state .cast_model :
         state .cast_model =state .profile .model 
     return (state ,True )
+
 def save_device_state (path :str ,state :DeviceState )->None :
     tmp_path =path +f'.tmp.{os .getpid ()}'
     try :
@@ -1495,26 +1600,32 @@ def save_device_state (path :str ,state :DeviceState )->None :
                 os .remove (tmp_path )
         except OSError :
             pass 
+
 def infer_os_version (profile :DeviceProfile )->str :
     if ':'in profile .fingerprint :
         tail =profile .fingerprint .split (':',1 )[1 ]
         if '/'in tail :
             return tail .split ('/',1 )[0 ]
     return ''
+
 def infer_sdk_int (profile :DeviceProfile )->str :
     major =infer_os_version (profile ).split ('.')[0 ]if infer_os_version (profile )else ''
     return {'13':'33','12':'31','11':'30','10':'29','9':'28','8':'26','7':'24','6':'23'}.get (major ,'')
+
 def compute_x_uid (profile :DeviceProfile )->str :
     build_identity_str ='1698'+profile .hardware +profile .board +profile .brand +profile .device +profile .manufacturer +profile .model +profile .product +profile .tags +profile .build_type +profile .user +profile .resolution +profile .mac 
     uuid_part =java_uuid_from_hashes (java_string_hashcode (build_identity_str ),java_string_hashcode (profile .model ))
     return sha1_upper (f'{profile .android_id }|{uuid_part }')
+
 def build_identity (profile :DeviceProfile ,app_channel :str ,version :str )->Identity :
     x_uid =compute_x_uid (profile )
     x_fingerprint ,ts ,_day0 =compute_fingerprint (x_uid ,current_time_ms ())
     headers ={'Accept':'application/json','Accept-Language':DEFAULT_ACCEPT_LANGUAGE ,'Referer':'api.cctv.cn','User-Agent':'cctv_app_tv','UID':profile .android_id ,'appChannel':app_channel ,'X-Uid':x_uid ,'X-Fingerprint':x_fingerprint ,'X-Version':version ,'Content-Type':'application/json; charset=utf-8','Connection':'Keep-Alive','Accept-Encoding':'gzip','Cache-Control':'no-cache'}
     return Identity (x_uid =x_uid ,x_fingerprint =x_fingerprint ,fingerprint_timestamp_ms =ts ,headers =headers )
+
 def next_request_timestamp_ms ()->int :
     return current_time_ms ()
+
 def fresh_headers (template :dict ,content_type :str ,accept =None ,force_ts =None )->dict :
     headers ={}
     if accept is not None :
@@ -1531,14 +1642,17 @@ def fresh_headers (template :dict ,content_type :str ,accept =None ,force_ts =No
         if key in template :
             headers [key ]=template [key ]
     return headers 
+
 def compact_json_bytes (value ,escape_forward_slashes :bool )->bytes :
     text =json .dumps (value ,separators =(',',':'),ensure_ascii =False ,sort_keys =True )
     if escape_forward_slashes :
         text =text .replace ('/','\\/')
     return text .encode ('utf-8')
+
 def normalize_aes_key (value :str )->bytes :
     raw =value .encode ('utf-8')
     return (raw +b'\x00'*32 )[:32 ]
+
 def aes_gcm_decrypt_b64 (value :str ,key :str )->str :
     try :
         raw =base64 .b64decode (value ,validate =True )
@@ -1554,6 +1668,7 @@ def aes_gcm_decrypt_b64 (value :str ,key :str )->str :
         return plain .decode ('utf-8')
     except UnicodeDecodeError as e :
         raise YsptpError (f'AES-GCM plaintext is not UTF-8: {e }')
+
 def aes_gcm_encrypt_b64 (value :str ,key :str )->str :
     nonce =secrets .token_bytes (12 )
     try :
@@ -1561,6 +1676,7 @@ def aes_gcm_encrypt_b64 (value :str ,key :str )->str :
     except ValueError :
         raise YsptpError ('AES-GCM encrypt failed')
     return base64 .b64encode (nonce +encrypted ).decode ('ascii')
+
 def rsa_encrypt_device_id (device_id :str )->str :
     try :
         der =base64 .b64decode (RSA_PUBLIC_KEY_B64 ,validate =True )
@@ -1576,18 +1692,24 @@ def rsa_encrypt_device_id (device_id :str )->str :
         chunk =data [i :i +chunk_size ]
         out +=rsa_oaep_sha256_encrypt (der ,chunk ,secrets .token_bytes (hlen ))
     return base64 .b64encode (bytes (out )).decode ('ascii')
+
 def report_model_from_build (profile :DeviceProfile )->str :
     return profile .model .replace (profile .manufacturer ,'').replace (' ','')
+
 def app_start_field (value ,limit :int )->str :
     return str (value )[:limit ]if limit >=0 else str (value )
+
 def build_report_common_value (profile :DeviceProfile ,x_uid :str ,app_channel :str ,version :str ,sdk_version :str ,data_time_ms :int )->dict :
     model =profile .report_model or report_model_from_build (profile )
     return {'cctv_id':app_start_field (x_uid ,64 ),'device_id':app_start_field (profile .android_id ,64 ),'idfa':'','idfv':'','user_id':'','app_key':app_start_field (REPORT_APP_KEY ,64 ),'imei':'','android_id':app_start_field (profile .android_id ,64 ),'mac':app_start_field (profile .mac ,64 ),'device_builder_type':app_start_field (profile .build_type ,64 ),'device_hardware':app_start_field (profile .hardware ,64 ),'device_board':app_start_field (profile .board ,64 ),'device_brand':app_start_field (profile .brand ,64 ),'device_params':app_start_field (profile .device ,64 ),'device_display':app_start_field (profile .display ,64 ),'device_version_id':app_start_field (profile .version_id ,64 ),'device_host':app_start_field (profile .host ,128 ),'device_product':app_start_field (profile .product ,64 ),'device_tags':app_start_field (profile .tags ,64 ),'device_user':app_start_field (profile .user ,30 ),'device_fingerprint':app_start_field (profile .fingerprint ,128 ),'device_manufacturer':app_start_field (profile .manufacturer ,64 ),'device_model':app_start_field (model ,50 ),'device_resolution':app_start_field (profile .resolution ,20 ),'system_type':'Android','device_type':'TV','app_language':'CHINESE','app_version':app_start_field (version ,30 ),'sdk_version':app_start_field (sdk_version ,30 ),'os_version':app_start_field (infer_os_version (profile ),20 ),'app_channel':app_start_field (app_channel ,50 ),'data_time':app_start_field (data_time_ms ,13 )}
+
 def build_app_start_body (profile :DeviceProfile ,x_uid :str ,app_channel :str ,version :str ,data_time_ms :int )->dict :
     return {'key':'app_start_d1','value':build_report_common_value (profile ,x_uid ,app_channel ,version ,'',data_time_ms )}
+
 def build_collect_headers (profile :DeviceProfile )->dict :
     release =infer_os_version (profile )
     return {'Content-type':'application/x-www-form-urlencoded','Charset':'UTF-8','User-Agent':'Dalvik/2.1.0 (Linux; U; Android '+(release if release else 'Android')+f'; {profile .model } Build/{profile .version_id })','Connection':'Keep-Alive','Accept-Encoding':'gzip'}
+
 def parse_result_code (value )->int |None :
     if isinstance (value ,dict ):
         for key in ('result','code','errCode','errcode','ret'):
@@ -1608,6 +1730,7 @@ def parse_result_code (value )->int |None :
                 if found is not None :
                     return found 
     return None 
+
 def extract_guid (value )->str :
     if isinstance (value ,dict ):
         data =value .get ('data')
@@ -1616,20 +1739,26 @@ def extract_guid (value )->str :
             if isinstance (guid ,str ):
                 return guid 
     return ''
+
 def root_headers (version :str )->dict :
     return {'X-Uid':'ROOT','X-Fingerprint':'ROOT','X-Nonce':str (uuid .uuid4 ()),'X-Timestamp':str (next_request_timestamp_ms ()),'X-Version':version ,'UID':'ROOT','Referer':'api.cctv.cn','User-Agent':'cctv_app_tv','appChannel':'ROOT','Connection':'Keep-Alive','Accept-Encoding':'gzip'}
+
 def build_vdn_appcommon (version :str )->str :
     return json .dumps ({'adid':'','av':version ,'an':VDN_APP_NAME ,'ap':'cctv_app_tv'},separators =(',',':'),ensure_ascii =False ,sort_keys =True )
+
 def url_host (url :str )->str :
     try :
         return urllib .parse .urlsplit (url ).hostname or ''
     except ValueError :
         return ''
+
 def live_playback_host_needs_signed_headers (host :str )->bool :
     lower =host .lower ()
     return 'liveali'in lower or 'liveten'in lower 
+
 def default_cctv_playback_headers (uid :str )->dict :
     return {'UID':uid ,'APPID':AK ,'Referer':'api.cctv.cn','User-Agent':'cctv_app_tv'}
+
 def cctv_playback_headers_for_entry (entry :ChannelEntry )->dict :
     headers =default_cctv_playback_headers (entry .android_id )
     for key in ('UID','APPID','APPRANDOMSTR','Referer','User-Agent','APPSIGN'):
@@ -1637,6 +1766,7 @@ def cctv_playback_headers_for_entry (entry :ChannelEntry )->dict :
         if value :
             headers [key ]=value 
     return headers 
+
 def entry_missing_signed_playback_headers (entry :ChannelEntry )->bool :
     host =entry .final_host or url_host (entry .final_url )
     if not live_playback_host_needs_signed_headers (host ):
@@ -1646,6 +1776,7 @@ def entry_missing_signed_playback_headers (entry :ChannelEntry )->bool :
         if not value .strip ():
             return True 
     return False 
+
 def ts_path_matches_final_url (ts_path :str ,final_url :str )->bool :
     try :
         parsed =urllib .parse .urlsplit (final_url )
@@ -1655,23 +1786,28 @@ def ts_path_matches_final_url (ts_path :str ,final_url :str )->bool :
     if prefix .endswith ('.m3u8'):
         prefix =prefix [:-len ('.m3u8')]
     return bool (prefix )and ts_path .startswith (prefix )
+
 def generate_app_random_str ()->str :
     return f'{secrets .randbits (32 ):08x}-0000-{secrets .randbits (32 )&65535 :04x}-0000-00000000{secrets .randbits (32 )&65535 :04x}'
+
 def compute_vdn_code (app_secret :str ,random_str =None ):
     r =random_str if random_str is not None else generate_app_random_str ()
     return (md5_hex (f'{AK }{app_secret }{r }'),r )
+
 def is_ts_url (value :str )->bool :
     try :
         path =urllib .parse .urlsplit (value ).path 
     except ValueError :
         return False 
     return path .lower ().endswith ('.ts')
+
 def _rs_lines (text :str ):
     norm =text .replace ('\r\n','\n')
     lines =norm .split ('\n')
     if norm .endswith ('\n'):
         lines .pop ()
     return [ln [:-1 ]if ln .endswith ('\r')else ln for ln in lines ]
+
 def rewrite_playlist_urls (text :str ,base_url :str )->str :
     try :
         parts =urllib .parse .urlsplit (base_url )
@@ -1692,8 +1828,10 @@ def rewrite_playlist_urls (text :str ,base_url :str )->str :
         else :
             out .append (stripped )
     return ''.join ((ln +'\n'for ln in out ))
+
 def header_value_clean (value :str )->str :
     return value .replace ('\r','').replace ('\n','')
+
 def form_urlencode_value (s :str )->str :
     out =[]
     for byte in s .encode ('utf-8'):
@@ -1705,8 +1843,10 @@ def form_urlencode_value (s :str )->str :
         else :
             out .append (f'%{byte :02X}')
     return ''.join (out )
+
 def form_encode (pairs )->bytes :
     return '&'.join ((f'{form_urlencode_value (k )}={form_urlencode_value (v )}'for k ,v in pairs )).encode ('utf-8')
+
 def _normalize_network_error (e :Exception )->str :
     if isinstance (e ,ConnectionRefusedError ):
         return f'connection refused: {e }'
@@ -1722,6 +1862,7 @@ def _normalize_network_error (e :Exception )->str :
             return _normalize_network_error (reason )
         return f'network error: {e }'
     return f'network error: {e }'
+
 class HttpResponse :
     def __init__ (self ,status :int ,reason :str ,headers :dict ,body :bytes ):
         self .status =status 
@@ -1730,6 +1871,7 @@ class HttpResponse :
         self .body =body 
     def text (self )->str :
         return self .body .decode ('utf-8',errors ='replace')
+
 class HttpClient :
     def __init__ (self ,timeout :float ,insecure_tls :bool ):
         self ._timeout =max (timeout ,0.1 )
@@ -1779,6 +1921,7 @@ class HttpClient :
         return self ._send ('POST',url ,headers ,data )
     def post_form (self ,url :str ,headers :dict ,pairs )->HttpResponse :
         return self ._send ('POST',url ,headers ,form_encode (pairs ))
+
 def response_json (resp :HttpResponse ):
     status =resp .status 
     text =resp .text ()
@@ -1787,8 +1930,10 @@ def response_json (resp :HttpResponse ):
     except ValueError :
         value =None 
     return (status ,text ,value )
+
 def http_status_text (status :int ,reason :str )->str :
     return f'{status } {reason }'.strip ()if reason else str (status )
+
 class ResolverState :
     def __init__ (self ):
         self .cache :dict [str ,ChannelEntry ]={}
@@ -1830,7 +1975,8 @@ class ResolverState :
             self .sessions [0 ]=val 
         else :
             self .sessions .pop (0 ,None )
-@dataclasses .dataclass 
+
+@dataclasses.dataclass
 class AppSession :
     profile :DeviceProfile 
     identity :Identity 
@@ -1847,6 +1993,7 @@ class AppSession :
     last_heartbeat_result :str 
     last_heartbeat_error :str 
     linked_channels :set =dataclasses .field (default_factory =set )
+
 class RefreshQueue :
     def __init__ (self ):
         self .cond =threading .Condition ()
@@ -1862,6 +2009,7 @@ class RefreshQueue :
         self .last_finished_at =0.0 
         self .last_dropped_at =0.0 
         self .last_drop_reason =''
+
 class HttpQueue :
     def __init__ (self ):
         self .cond =threading .Condition ()
@@ -1874,6 +2022,7 @@ class HttpQueue :
         self .last_enqueued_at =0.0 
         self .last_completed_at =0.0 
         self .last_rejected_at =0.0 
+
 class Resolver :
     def __init__ (self ,args :argparse .Namespace ):
         self .args =args 
@@ -2780,6 +2929,7 @@ class Resolver :
                 raise 
     def write_meta(self):
         pass
+
 def load_cache (path :str )->dict :
     try :
         with open (path ,encoding ='utf-8')as f :
@@ -2793,6 +2943,7 @@ def load_cache (path :str )->dict :
         return {k :ChannelEntry .from_dict (v )for k ,v in detail .items ()if isinstance (v ,dict )}
     except (ValueError ,TypeError ):
         return {}
+
 def _playback_request_headers (playback_headers :dict ,extra :dict |None =None )->dict :
     headers ={}
     for key in ('UID','APPID','APPRANDOMSTR','Referer','User-Agent','APPSIGN'):
@@ -2805,6 +2956,7 @@ def _playback_request_headers (playback_headers :dict ,extra :dict |None =None )
     if extra :
         headers .update (extra )
     return headers 
+
 def fetch_playlist_http1 (final_url :str ,playback_headers :dict ):
     current_url =final_url
     for _ in range (4 ):
@@ -2821,6 +2973,7 @@ def fetch_playlist_http1 (final_url :str ,playback_headers :dict ):
             continue
         return (status ,content_type ,body .decode ('utf-8',errors ='replace'),current_url )
     raise YsptpError ('too many redirects fetching playlist')
+
 def query_param (url :str ,name :str ):
     if '?'not in url :
         return None 
@@ -2830,6 +2983,7 @@ def query_param (url :str ,name :str ):
         if key ==name :
             return value 
     return None 
+
 def proxy_ts_token (url :str ):
     if '?'not in url :
         return None 
@@ -2846,6 +3000,7 @@ def proxy_ts_token (url :str ):
     if query and '='not in query :
         return query 
     return None 
+
 def decode_proxy_ts_url (token :str )->str :
     padded =token +'='*(-len (token )%4 )
     try :
@@ -2865,6 +3020,7 @@ def decode_proxy_ts_url (token :str )->str :
     if not parsed .path .lower ().endswith ('.ts'):
         raise YsptpError ('proxy ts URL is not a .ts segment')
     return value 
+
 def current_cctv_android_id (resolver :Resolver )->str :
     if os .path .exists (resolver .args .device_json ):
         loaded ,_ =load_device_state (resolver .args .device_json )
@@ -2879,22 +3035,26 @@ def current_cctv_android_id (resolver :Resolver )->str :
                 return entry .android_id 
     raise YsptpError ('missing cctv android_id')
 
-# ================= 投屏本地服务 =================
-# 对照原模块 worker.py/transport.py/ts-audio-filter.js：
-# 票 10 分钟换一次、刷新失败旧票继续播 30 分钟、失败后 60 秒才重试；
-# 清单 2 秒缓存 + 失败回退近 20 秒旧清单 + 401/403/404 强制换票一次；
-# 分片流式转发（read1 边拉边发）、Range 透传、完整分片内存缓存、同分片并发合并；
-# Audio Vivid (av3a/0xd5) 音轨过滤，长度不变。
 _CAST_PORT = 18978  # 兼容旧引用，实际交付端口见 _RELAY_PORT
+
 _cast_lock = threading.Lock()
+
 _cast_resolver = None
+
 _cast_server_started = False
+
 _cast_playlist_cache = {}   # chan -> (body, cached_at, final_url)
+
 _cast_playlist_locks = {}
+
 _cast_seg_cache = collections.OrderedDict()  # url -> (body, ctype, at)
+
 _cast_seg_cache_bytes = 0
+
 _cast_seg_locks = {}
+
 _CAST_SEG_CACHE_MAX = 64 * 1024 * 1024
+
 _CAST_SEG_CACHE_TTL = 300.0
 
 def _cast_data_dir():
@@ -3036,10 +3196,10 @@ def _cast_rewrite_all(text, base_url):
             out.append(line)
         elif s.startswith('#'):
             out.append(re.sub(r'URI="([^"]+)"',
-                       lambda m: 'URI="http://127.0.0.1:%d/seg?u=%s"' % (_CAST_PORT, _cast_enc(urllib.parse.urljoin(base_url, m.group(1)))),
+                       lambda m: 'URI="http://127.0.0.1:%d/seg?u=%s"' % (_RELAY_PORT, _cast_enc(urllib.parse.urljoin(base_url, m.group(1)))),
                        line))
         else:
-            out.append('http://127.0.0.1:%d/seg?u=%s' % (_CAST_PORT, _cast_enc(urllib.parse.urljoin(base_url, s))))
+            out.append('http://127.0.0.1:%d/seg?u=%s' % (_RELAY_PORT, _cast_enc(urllib.parse.urljoin(base_url, s))))
     return ''.join(ln + '\n' for ln in out)
 
 _CAST_MAP = {'cctv1': 'cctv1', 'cctv2': 'cctv2', 'cctv3': 'cctv3',
@@ -3052,8 +3212,8 @@ _CAST_MAP = {'cctv1': 'cctv1', 'cctv2': 'cctv2', 'cctv3': 'cctv3',
              'cgtnfy': 'cgtnfr', 'cgtney': 'cgtnru', 'cgtnalby': 'cgtnar',
              'cgtnxby': 'cgtnes', 'cgtnwyjl': 'cgtndoc'}
 
-# ---- Audio Vivid 过滤（ts-audio-filter.js 移植，字节长度不变） ----
 _CAST_CRC_TABLE = []
+
 for _n in range(256):
     _c = _n << 24
     for _k in range(8):
@@ -3198,34 +3358,33 @@ def _cast_seg_cache_put(url, body, ctype):
         while _cast_seg_cache_bytes > _CAST_SEG_CACHE_MAX and len(_cast_seg_cache) > 1:
             _cast_seg_cache_pop(next(iter(_cast_seg_cache)))
 
-
-# ================= 统一中转交付（依照猫源 yangweizhe.js 重做） =================
-# cast26台与13台直签共用一个本机服务、同一套 state/清单改写/分片缓存：
-# cast 分片走本机中转（带签名头、Vivid过滤、Range、64MB缓存），
-# 直签分片/密钥官方直连、子清单滚动刷新、去ENDLIST、冷却只拦现签。
-# play 先拉清单，cast 验首分片，验不过强制换票再验，仍不过回退直签；
-# 不预热不预取，点台才建会话取票。
 _relay_state = {}
+
 _relay_state_locks = {}
+
 _relay_rewrite_lock = threading.Lock()
+
 _relay_seg_inflight = {}
+
 _relay_seg_inflight_lock = threading.Lock()
 
-# ---- CCTV1诊断卡（36版）：只记录状态供详情线路名回显，不改播放逻辑 ----
-# 36修：诊断落盘。电视壳可能每次调用重载py/换实例，内存_diag会丢，
-# 35版实测详情全0就是这么来的。每次写入同步落盘，详情读盘回显。
 _diag_lock = threading.Lock()
+
 _diag = {}
+
 _diag_paths = []
+
 try:
     import tempfile as _diag_tempfile
     _diag_paths.append(os.path.join(_diag_tempfile.gettempdir(), 'ywz_diag.json'))
 except Exception:
     pass
+
 try:
     _diag_paths.append(os.path.join(os.getcwd(), 'ywz_diag.json'))
 except Exception:
     pass
+
 _diag_paths.append('/tmp/ywz_diag.json')
 
 def _diag_save_locked():
@@ -3310,12 +3469,10 @@ def _diag_line():
         line += ' 错' + str(d['err'])[:60]
     return line.replace('$', '').replace('#', '')
 
-# 加载时不重置：壳重载py会把上次播放诊断清零（35版全0真因），只在无记录时初始化
 if not _diag_load():
     _diag_reset()
 else:
     _diag.update(_diag_load())
-
 
 def _relay_state_of(local):
     with _relay_mlock:
@@ -3334,7 +3491,6 @@ def _relay_state_of(local):
         st['access'] = time.time()
         return st
 
-
 def _relay_seg_name(st, kind, abs_url):
     ext = '.ts'
     m = re.search(r'\.(m3u8|ts|m4s|mp4|aac|mp3|bin|key)$',
@@ -3351,7 +3507,6 @@ def _relay_seg_name(st, kind, abs_url):
     name = '%s-%d-%d%s' % (prefix, st['gen'], st['counter'], ext)
     st['counter'] += 1
     return name
-
 
 def _relay_rewrite_unified_locked(text, base_url, st, headers, direct_segs=False):
     st['gen'] += 1
@@ -3403,14 +3558,9 @@ def _relay_rewrite_unified_locked(text, base_url, st, headers, direct_segs=False
         st['seg_map'] = dict(list(st['seg_map'].items())[-2000:])
     return '\n'.join(out) + '\n'
 
-
 def _relay_rewrite_unified(text, base_url, st, headers, direct_segs=False):
     with _relay_rewrite_lock:
         return _relay_rewrite_unified_locked(text, base_url, st, headers, direct_segs)
-
-
-
-
 
 def _relay_fetch_list(url, headers):
     """拉清单跟随跳转，返回 (status, text, final_url)。"""
@@ -3443,16 +3593,13 @@ def _relay_fetch_list(url, headers):
         return status, text, current
     return 0, '', current
 
-
 def _relay_target_dur(st, text):
     m = re.search(r'#EXT-X-TARGETDURATION:([\d.]+)', text)
     st['target'] = max(2.0, float(m.group(1))) if m else 6.0
 
-
 def _relay_seq(text):
     m = re.search(r'#EXT-X-MEDIA-SEQUENCE:(\d+)', text or '')
     return int(m.group(1)) if m else None
-
 
 def _relay_seq_stale(st, seq):
     # 只判刷新滚动：序号没推进且距上次记录已过一个分片周期
@@ -3461,13 +3608,11 @@ def _relay_seq_stale(st, seq):
             and time.time() - st.get('cast_seq_at', 0)
             >= max(6.0, st.get('target', 6.0)))
 
-
 def _relay_seq_note(st, seq):
     if seq is not None and (st.get('cast_seq') is None
                             or seq > st['cast_seq']):
         st['cast_seq'] = seq
         st['cast_seq_at'] = time.time()
-
 
 def _relay_fetch_once(st, force=False):
     """拉一轮清单写入 state；失败抛异常带 status。"""
@@ -3578,10 +3723,8 @@ def _relay_fetch_once(st, force=False):
     err.status = last_status
     raise err
 
-
 def _relay_fresh_ms(st):
     return 2.0 if st['mode'] == 'cast' else max(4.0, st['target'] * 0.8)
-
 
 def _relay_refresh(st, force=False):
     with _relay_state_locks[st['local']]:
@@ -3609,7 +3752,6 @@ def _relay_refresh(st, force=False):
             if st['mode'] == 'direct':
                 st['cooldown'] = time.time() + 30
             return False
-
 
 def _relay_fetch_seg_bytes(entry):
     hit = _cast_seg_cache_get(entry['url'])
@@ -3641,7 +3783,6 @@ def _relay_fetch_seg_bytes(entry):
             _relay_seg_inflight.pop(entry['url'], None)
         job['event'].set()
 
-
 def _relay_fetch_seg_bytes_once(entry):
     hit = _cast_seg_cache_get(entry['url'])
     if hit:
@@ -3669,7 +3810,6 @@ def _relay_fetch_seg_bytes_once(entry):
         body = filt.feed(body) + filt.flush()
     _cast_seg_cache_put(entry['url'], body, ctype)
     return body, ctype
-
 
 def _relay_verify_first_seg(st):
     segs, subs = [], []
@@ -3707,7 +3847,6 @@ def _relay_verify_first_seg(st):
             continue
     _diag_first(st, False); return False
 
-
 def _relay_prepare(local):
     st = _relay_state_of(local)
     if st['mode'] == 'direct':
@@ -3721,7 +3860,6 @@ def _relay_prepare(local):
         return st
     return None
 
-
 def _relay_sub_entry_fresh(st, name):
     """换票后按原子清单在主清单中的位置取新子清单entry。"""
     subs = [ln.strip() for ln in st['list_text'].splitlines()
@@ -3730,7 +3868,6 @@ def _relay_sub_entry_fresh(st, name):
         return None
     idx = subs.index(name) if name in subs else 0
     return st['seg_map'].get(subs[min(idx, len(subs) - 1)])
-
 
 def _relay_serve_sub_text(st, name):
     """子清单带票头拉取改写后回。播放器只轮询子清单不回拉主清单：
@@ -3783,7 +3920,6 @@ def _relay_serve_sub_text(st, name):
     return _relay_rewrite_unified(text, final, st,
                                    current['headers'])
 
-
 def _relay_unified_serve(handler, path):
     parts = [urllib.parse.unquote(p) for p in path.split('/') if p]
     # /relay/<local>/index.m3u8 或 /relay/<local>/<seg>
@@ -3794,6 +3930,8 @@ def _relay_unified_serve(handler, path):
         return handler._send(404, 'not found', 'text/plain')
     st = _relay_state_of(local)
     if name == 'index.m3u8':
+        # 36/78/93同款：relay清单对任何UA都出清单，不拦截qqlive。
+        # 调度点台302直达本relay，播放器UA可能是qqlive，拦截会回文本致2004。
         if local == 'cctv1':
             _diag_inc('index')
         ok = _relay_refresh(st)
@@ -3884,85 +4022,11 @@ def _relay_unified_serve(handler, path):
             pass
 
 
-try:
-    from base.spider import Spider as _BaseSpider
-except Exception:
-    class _BaseSpider(object):
-        pass
+QTV_MANIFEST = 'https://video11.qtv.com.cn/drm/%s/manifest.m3u8'
 
+GX_LIST_API = 'https://api2019.gxtv.cn/memberApi/channel/channelList'
 
-
-def _direct_verify(url, header=None, timeout=6):
-    # 只验 m3u8 清单：Range 拉头 2KB，200/206 且含 #EXTM3U 算活。
-    # 非 m3u8（flv 等）不验，避免误杀。
-    if not url or not url.startswith('http'):
-        return False
-    header = header or {'User-Agent': 'qqlive', 'Referer': 'https://live.cctv.cn/'}
-    if not url or '.m3u8' not in url.split('?')[0].lower():
-        return True
-    try:
-        h = dict(header or {})
-        h['Range'] = 'bytes=0-2047'
-        h.setdefault('Accept', 'application/vnd.apple.mpegurl,*/*')
-        h['Accept-Encoding'] = 'identity'
-        req = urllib.request.Request(url, headers=h)
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            if r.status not in (200, 206):
-                return False
-            return b'#EXTM3U' in r.read(2048)
-    except Exception:
-        return False
-
-
-_WEISHI_C_FIXED = {'ningxia:nxws', 'heilongjiang:hljws_own',
-                   'jlntv:yanbian'}
-_weishi_b_ids = [None]
-
-
-def _play_non_ysp(sid):
-    mod = sid.split(':', 1)[0] if ':' in sid else ''
-    t0 = time.time()
-    url, header = _relay_resolve(sid)
-    # 安徽/广东/新疆/澳门签空且快失败现签重试一次，慢失败不重试防挂死
-    if not url and mod in ('anhui', 'gdtv', 'xinjiang', 'lotustv') \
-            and time.time() - t0 < 8:
-        url, header = _relay_resolve(sid)
-    if _weishi_b_ids[0] is None:
-        _weishi_b_ids[0] = {x['vod_id'] for x in _all_list()
-                            if x['_grp'] == '卫视频道'
-                            and not x['vod_id'].startswith('ysp:')
-                            and not x['vod_id'].startswith('cztv:')
-                            and x['vod_id'] not in _WEISHI_C_FIXED}
-    # 卫视B类32台单条签址脆：签出验拉清单，失败整路重签一次。
-    # 签址已耗>20秒不验直接回原址；验拉3.5秒；重签截总预算32秒。
-    if url and sid in _weishi_b_ids[0] and time.time() - t0 < 20:
-        vh = header if header else {'User-Agent': _zj_UA}
-        if not _direct_verify(url, vh, timeout=3.5) \
-                and time.time() - t0 < 18:
-            if mod == 'lotustv':
-                _lotustv_cache[0] = 0
-                _lotustv_cache[1] = ''
-            remain = 32 - (time.time() - t0)
-            box = {}
-
-            def _again():
-                box['r'] = _relay_resolve(sid)
-
-            th = threading.Thread(target=_again, daemon=True)
-            th.start()
-            th.join(max(0.1, remain))
-            again = box.get('r')
-            if again and again[0]:
-                url, header = again
-                left = 32 - (time.time() - t0)
-                if left > 0.8:
-                    _direct_verify(url, header if header
-                                   else {'User-Agent': _zj_UA},
-                                   timeout=min(3.5, left))
-    return {'parse': 0, 'url': url, 'header': header}
-
-
-
+SZ_KEY_API = 'https://hls-api.sztv.com.cn/getCutvHlsLiveKey'
 
 GDY_API = 'https://1812501212048408.cn-hangzhou.fc.aliyuncs.com/2016-08-15/proxy/node-api.online/node-api/tv/'
 
@@ -4352,8 +4416,6 @@ class _DfH(BaseHTTPRequestHandler):
     def do_GET(self):
         u=urllib.parse.urlparse(self.path); q=urllib.parse.parse_qs(u.query)
         try:
-            if u.path in ('/__health','/__diag'):
-                return self._send(200,diag().encode(),'text/plain; charset=utf-8')
             if u.path.startswith('/qd/'):
                 stream=u.path[4:-5]; base=QTV_MANIFEST%stream
                 txt=_df_get(base,{'Referer':'https://www.qtv.com.cn/live/tv/'}).decode()
@@ -4441,38 +4503,16 @@ _PROV_ALIAS = {'杭州':'浙江','宁波':'浙江','嘉兴':'浙江','绍兴':'�
 CHANNELS = [['卫视频道', '广西卫视', 'gx:0'], ['卫视频道', '深圳卫视', 'sz:7867'], ['卫视频道', '深圳卫视4K', 'sz:24725'], ['北京', '昌平综合', 'gdy:3341:3698'], ['河北', '冀州综合', 'gdy:732:1724'], ['河北', '武强综合', 'gdy:3654:1425'], ['河北', '饶阳综合', 'gdy:3817:2562'], ['山西', '侯马电视台', 'gdy:2125:2556'], ['山西', '曲沃新闻综合', 'gdy:1203:2653'], ['山西', '吕梁新闻综合', 'gdy:2652:2268'], ['山西', '吕梁影视生活', 'gdy:2653:2268'], ['山西', '交城电视台', 'gdy:3406:1779'], ['山西', '潞州融媒', 'gdy:3407:1723'], ['山西', '芮城综合', 'gdy:2511:3580'], ['辽宁', '金普新闻综合', 'gdy:1066:1332'], ['辽宁', '金普生活服务', 'gdy:2598:1332'], ['黑龙江', '大庆新闻综合', 'gdy:2281:1463'], ['黑龙江', '大庆教育', 'gdy:2283:1463'], ['江苏', '淮安综合', 'gdy:2778:1610'], ['江苏', '新沂综合', 'gdy:3177:1812'], ['江苏', '淮安公共', 'gdy:3886:1610'], ['浙江', '富阳新闻综合', 'gdy:1181:1482'], ['浙江', '临平新闻', 'gdy:2513:3767'], ['浙江', '建德综合', 'gdy:187:1176'], ['浙江', '乐清综合', 'gdy:170:1356'], ['浙江', '乐清新闻', 'gdy:171:1356'], ['浙江', '永嘉新闻综合', 'gdy:1335:2768'], ['浙江', '温岭新闻综合', 'gdy:911:1639'], ['浙江', '温岭民生休闲', 'gdy:1287:1639'], ['浙江', '仙居新闻综合', 'gdy:1603:2515'], ['浙江', '新昌新闻', 'gdy:1361:2840'], ['浙江', '新昌生活', 'gdy:1362:2840'], ['浙江', '宁海新闻综合', 'gdy:1423:1329'], ['浙江', '奉化新闻综合', 'gdy:3152:3512'], ['浙江', '安吉新闻综合', 'gdy:1499:1253'], ['浙江', '金华新闻综合', 'gdy:3711:4099'], ['浙江', '义乌新闻', 'gdy:1796:3071'], ['浙江', '义乌商贸', 'gdy:2133:3071'], ['浙江', '义乌文艺', 'gdy:3090:3071'], ['浙江', '桐乡新闻综合', 'gdy:1511:1043'], ['浙江', '兰溪新闻综合', 'gdy:1185:1324'], ['浙江', '临安电视台', 'gdy:2747:3568'], ['浙江', '桐庐综合', 'gdy:3566:1163'], ['浙江', '慈溪新闻综合', 'gdy:3697:1346'], ['浙江', '永康新闻综合', 'gdy:4051:1358'], ['浙江', '永康华溪', 'gdy:4050:1358'], ['安徽', '宁国新闻综合', 'gdy:1588:2465'], ['安徽', '宿松新闻综合', 'gdy:3390:4180'], ['安徽', '桐城综合', 'gdy:3350:4104'], ['安徽', '阜阳新闻综合', 'gdy:2851:2577'], ['安徽', '阜阳生活', 'gdy:2853:2577'], ['安徽', '蚌埠新闻', 'gdy:2201:2593'], ['安徽', '阜南新闻综合', 'gdy:3216:1469'], ['福建', '漳州新闻综合', 'gdy:175:1116'], ['福建', '福清综合', 'gdy:699:1945'], ['福建', '闽侯综合', 'gdy:2068:2656'], ['福建', '平潭新闻综合', 'gdy:907:1118'], ['福建', '平潭旅游文化', 'gdy:908:1118'], ['福建', '永安综合', 'gdy:2597:3454'], ['福建', '沙县综合', 'gdy:425:1567'], ['福建', '尤溪综合', 'gdy:765:2055'], ['福建', '泉港一套', 'gdy:2333:3708'], ['福建', '永春综合', 'gdy:1792:2311'], ['福建', '集美综合', 'gdy:3102:4113'], ['福建', '漳浦综合', 'gdy:2803:3350'], ['福建', '霞浦新闻', 'gdy:3952:4744'], ['江西', '鹰潭新闻综合', 'gdy:2574:3313'], ['山东', '青岛新闻综合', 'qd:qtv1at'], ['山东', '青岛生活服务', 'qd:qtv2at'], ['山东', '青岛影视', 'qd:qtv3at'], ['山东', '青岛都市', 'qd:qtv4at'], ['山东', '青岛教育', 'qd:qtv6at'], ['山东', '淄博新闻综合', 'gdy:2308:3185'], ['山东', '菏泽一套', 'gdy:3492:4042'], ['山东', '菏泽二套', 'gdy:3493:4042'], ['河南', '南阳新闻综合', 'gdy:142:1081'], ['河南', '南阳公共', 'gdy:295:1081'], ['河南', '南阳科教', 'gdy:296:1081'], ['河南', '濮阳新闻综合', 'gdy:3662:3616'], ['河南', '濮阳公共', 'gdy:3017:3616'], ['河南', '鹤壁新闻综合', 'gdy:340:1465'], ['河南', '新乡新闻综合', 'gdy:3706:4436'], ['河南', '新乡公共', 'gdy:3708:4436'], ['湖北', '襄阳综合', 'gdy:3061:1500'], ['湖北', '襄阳经济生活', 'gdy:2675:1500'], ['湖北', '随州综合', 'gdy:304:1487'], ['湖北', '随州农村', 'gdy:305:1487'], ['湖北', '仙桃综合', 'gdy:509:1832'], ['湖北', '蔡甸新闻综合', 'gdy:1982:3165'], ['湖北', '新洲综合', 'gdy:2904:3951'], ['湖北', '黄石新闻综合', 'gdy:3031:3065'], ['湖北', '黄石都市', 'gdy:3032:3065'], ['湖北', '黄石公共', 'gdy:3623:3065'], ['湖北', '恩施文旅', 'gdy:1811:3179'], ['湖北', '巴东综合', 'gdy:3522:3179'], ['湖北', '咸丰综合', 'gdy:3567:3179'], ['湖北', '荆门新闻综合', 'gdy:3612:1936'], ['湖北', '孝感新闻', 'gdy:64:1114'], ['湖北', '孝感生活', 'gdy:3683:1114'], ['湖北', '监利综合', 'gdy:2199:2013'], ['湖北', '恩施综合', 'gdy:3724:3179'], ['湖北', '阳新综合', 'gdy:3831:1887'], ['湖北', '房县综合', 'gdy:3947:4736'], ['湖北', '郧阳电视台', 'gdy:3820:3659'], ['湖南', '长沙新闻综合', 'gdy:346:1648'], ['湖南', '长沙政法', 'gdy:348:1648'], ['湖南', '浏阳电视台', 'gdy:1788:3275'], ['湖南', '岳阳新闻综合', 'gdy:1699:2193'], ['湖南', '岳阳文旅都市', 'gdy:1701:2193'], ['湖南', '株洲新闻综合', 'gdy:2053:1366'], ['湖南', '南县新闻', 'gdy:1724:1632'], ['湖南', '宜章新闻综合', 'gdy:3088:4100'], ['湖南', '道县综合', 'gdy:1343:2502'], ['湖南', '株洲公共', 'gdy:2134:1366'], ['湖南', '长沙文旅', 'gdy:3830:1648'], ['湖南', '湘西综合', 'gdy:3991:4802'], ['湖南', '湘西文化旅游', 'gdy:3990:4802'], ['湖南', '长沙移动电视', 'gdy:356:1648'], ['广东', '深圳都市', 'sz:7868'], ['广东', '深圳电视剧', 'sz:7880'], ['广东', '深圳少儿', 'sz:7881'], ['广东', '深圳移动电视', 'sz:7869'], ['广东', '深圳国际', 'sz:7944'], ['广东', '信宜综合', 'gdy:643:1629'], ['广东', '开平综合', 'gdy:1434:1132'], ['广西', '广西综艺旅游', 'gx:1'], ['广西', '广西都市', 'gx:2'], ['广西', '广西影视', 'gx:3'], ['广西', '广西新闻', 'gx:4'], ['广西', '广西国际', 'gx:5'], ['广西', '广西乐思购', 'gx:6'], ['广西', '柳州新闻综合', 'gdy:1902:3370'], ['广西', '柳州科教', 'gdy:1808:3370'], ['广西', '玉林新闻综合', 'gdy:3289:4042'], ['海南', '儋州电视台', 'gdy:1330:1669'], ['四川', '南江电视台', 'gdy:1670:1822'], ['四川', '绵竹电视台', 'gdy:3686:3277'], ['四川', '射洪综合', 'gdy:391:1743'], ['贵州', '印江电视台', 'gdy:3043:4088'], ['贵州', '贵阳新闻综合', 'gdy:4007:4814'], ['新疆', '阿克苏汉语综合', 'gdy:2229:3643'], ['新疆', '阿克苏维语综合', 'gdy:2233:3643'], ['新疆', '阿克苏党员教育', 'gdy:2234:3643'], ['新疆', '布尔津哈萨克语', 'gdy:3377:4239'], ['新疆', '布尔津汉语', 'gdy:3366:4239']]
 
 def channels(): return list(CHANNELS)
-_START_ERR = ''
 def start():
-    global _START_ERR
-    errs = []
     for fn in ('_relay_start', '_df_start'):
-        try:
-            if not globals()[fn]():
-                errs.append(fn + '端口全占')
-        except Exception as e:
-            errs.append(fn + ':' + type(e).__name__)
-    _START_ERR = ','.join(errs)
-    return (_RELAY_PORT if _relay_started else 0, _DF_PORT[0])
-def diag():
-    # 一行诊断：relay/df端口、服务起没起、启动错误、CCTV取票诊断
-    try:
-        line = _diag_line()
-    except Exception:
-        line = '诊断无'
-    return ('relay端口%s 服务%s df端口%s 启动错%s %s'
-            % (_RELAY_PORT, '起' if _relay_started else '没起',
-               _DF_PORT[0] or '没起', _START_ERR or '无', line))
+        try: globals()[fn]()
+        except Exception: pass
 def play_url(sid):
     if sid.startswith('ysp:'):
         start()
-        if not _relay_started:
-            return ''  # 服务没起回空，调度退ywzplay重试，不给死地址
         return 'http://127.0.0.1:%d/relay/%s/index.m3u8' % (_RELAY_PORT, sid[4:])
     pre, rest = sid.split(':', 1)
-    port = _df_start()
-    if not port:
-        return ''
-    return 'http://127.0.0.1:%d/%s/%s.m3u8' % (port, pre, rest)
+    return 'http://127.0.0.1:%d/%s/%s.m3u8' % (_df_start(), pre, rest)
 def gx_rows():
     return _gx_rows()
 # 照直签模块：resolve_sid回本模块relay固定地址+调度拉取头，

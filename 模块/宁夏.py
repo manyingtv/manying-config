@@ -10,3 +10,12 @@ CHANNELS = {
 HEADERS = {'User-Agent': 'Mozilla/5.0'}
 def channels(): return list(CHANNELS)
 def resolve(name): return CHANNELS.get(name, '')
+
+CHANNELS_ALL = [['卫视频道', '宁夏卫视 -15', 'ningxia:nxws'], ['宁夏', '宁夏公共', 'ningxia:nxgg'], ['宁夏', '宁夏文旅', 'ningxia:nxwl']]
+
+def channels_all(): return list(CHANNELS_ALL)
+def resolve_sid(sid):
+    for grp, nm, s in CHANNELS_ALL:
+        if s == sid:
+            return (resolve(nm), globals().get('HEADERS', {}))
+    return ('', {})

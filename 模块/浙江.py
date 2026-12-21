@@ -152,7 +152,7 @@ _zj_SHAOXING_API = 'https://app.shaoxing.com.cn/video/player/'
 _zj_UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36')
 
-_zj_TIMEOUT = 8
+_zj_TIMEOUT = 5
 
 _zj_CHANNELS = [
     ('nb1', '宁波新闻综合', '宁波', 1),
@@ -204,24 +204,54 @@ def _zj_post(url, data, headers=None, json_body=False):
         except http.client.IncompleteRead as e:
             return e.partial.decode('utf-8', 'ignore')
 
+_zj_nb_cache = {}
 def _zj_ningbo(number):
+    # 8版：宁波五跳现签太慢（电视2004超时）。静态材料（频道id/脚本/
+    # profile/媒体地址/加密配置）缓存30分钟，签名结果缓存60秒，
+    # 点台只剩签名一跳或零跳。
+    now = time.time()
+    hit = _zj_nb_cache.get(number)
+    if hit and hit.get('url') and now - hit.get('url_at', 0) < 60:
+        return hit['url']
+    if hit and now - hit.get('at', 0) < 1800:
+        stream, config, index, page = (hit['stream'], hit['config'],
+                                       hit['index'], hit['page'])
+    else:
+        stream, config, index, page = _zj_ningbo_material(number)
+        if not stream:
+            return ''
+        _zj_nb_cache[number] = {'stream': stream, 'config': config,
+                                'index': index, 'page': page, 'at': now}
+    text = _zj_post(_zj_NINGBO_SIGN_URL,
+                 {'url': stream, 'playType': 'live', 'type': 'cdn',
+                  'cdnEncrypt': config['cdnConfigEncrypt'], 'cdnIndex': index},
+                 headers={'Referer': page, 'Origin': 'https://www.ncmc.nbtv.cn'},
+                 json_body=True)
+    payload = json.loads(text)
+    if payload.get('code') != '0000' or not payload.get('url'):
+        _zj_nb_cache.pop(number, None)
+        return ''
+    _zj_nb_cache[number].update(url=payload['url'], url_at=now)
+    return payload['url']
+
+def _zj_ningbo_material(number):
     page = _zj_NINGBO_PAGE % number
     html = _zj_get(page)
     m = re.search(r'createLivePlayer\(\s*["\']([0-9a-f]{32})["\']', html)
     s = re.search(r'https://web\.ncmc\.nbtv\.cn/vms/site/nbtv/media/playerJson/liveChannel/[0-9a-f]{32}\.js', html)
     if not m or not s:
-        return ''
+        return '', {}, -1, page
     channel_id = m.group(1)
     script = _zj_get(s.group(0))
     p = re.search(r'player_playerParamProfile\s*:\s*["\']([^"\']+)["\']', script)
     if not p:
-        return ''
+        return '', {}, -1, page
     profile = json.loads(_zj_get(p.group(1)))
     jsonp = _zj_get('https://%s/vms/site/nbtv/liveChannel/PC/%s.jsonp' % (_zj_NINGBO_PLAYER_HOST, channel_id))
     prefix = 'callback_%s(' % channel_id
     jsonp = jsonp.strip().rstrip(';')
     if not jsonp.startswith(prefix):
-        return ''
+        return '', {}, -1, page
     data = json.loads(jsonp[len(prefix):-1])
     media = json.loads(data['C_Address'][len('mr://j:'):])
     stream = ''
@@ -230,7 +260,7 @@ def _zj_ningbo(number):
             stream = item['url']
             break
     if not stream or _zj_NINGBO_MEDIA_HOST not in stream:
-        return ''
+        return '', {}, -1, page
     config = profile.get('paramsConfig') or {}
     origin = 'https://' + _zj_NINGBO_MEDIA_HOST
     index = -1
@@ -239,16 +269,8 @@ def _zj_ningbo(number):
             index = i
             break
     if index < 0 or not config.get('cdnConfigEncrypt'):
-        return ''
-    text = _zj_post(_zj_NINGBO_SIGN_URL,
-                 {'url': stream, 'playType': 'live', 'type': 'cdn',
-                  'cdnEncrypt': config['cdnConfigEncrypt'], 'cdnIndex': index},
-                 headers={'Referer': page, 'Origin': 'https://www.ncmc.nbtv.cn'},
-                 json_body=True)
-    payload = json.loads(text)
-    if payload.get('code') != '0000' or not payload.get('url'):
-        return ''
-    return payload['url']
+        return '', {}, -1, page
+    return stream, config, index, page
 
 def _zj_hangzhou(param):
     cid, code = param

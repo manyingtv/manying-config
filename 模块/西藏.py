@@ -1,0 +1,136 @@
+# -*- coding: utf-8 -*-
+"""西藏模块：从豆瓣93央卫浙54底子按省拆出，含本省台现签逻辑。
+接口 resolve_sid(sid)->(url,headers)，resolve(台名)->url，channels()->台表。
+坏了只换本文件，豆瓣调度不动。"""
+from __future__ import annotations
+import base64
+import hashlib
+import http.client
+import json
+import os
+import re
+import struct
+import threading
+import time
+import urllib.parse
+import urllib.request
+import uuid
+import base64
+import calendar
+import hashlib
+import json
+import random
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+import hashlib as _b2_hashlib
+import hmac as _b2_hmac
+import json as _b2_json
+import re as _b2_re
+import time as _b2_time
+import urllib.error as _b2_uerr
+import urllib.parse as _b2_uparse
+import urllib.request as _b2_ureq
+import uuid as _b2_uuid
+import base64 as _gdtv_base64
+import hashlib as _gdtv_hashlib
+import hmac as _gdtv_hmac
+import json as _gdtv_json
+import os as _gdtv_os
+import socket as _gdtv_socket
+import ssl as _gdtv_ssl
+import time as _gdtv_time
+import urllib.parse as _gdtv_parse
+import urllib.request as _gdtv_request
+import uuid as _gdtv_uuid
+import datetime as _jiangmen_datetime
+import hashlib as _jiangmen_hashlib
+import json as _jiangmen_json
+import time as _jiangmen_time
+import urllib.request as _jiangmen_request
+import json as _hnntv_json
+import time as _hnntv_time
+import urllib.parse as _hnntv_parse
+import urllib.request as _hnntv_request
+import hashlib as _xq4hashlib
+import http.cookiejar as _xq4cookiejar
+import json as _xq4json
+import re as _xq4re
+import time as _xq4time
+import urllib.parse as _xq4parse
+import urllib.request as _xq4request
+import base64 as _iqilu_base64
+import hashlib as _iqilu_hashlib
+import json as _iqilu_json
+import re as _iqilu_re
+import time as _iqilu_time
+import urllib.request as _iqilu_urlreq
+import json as _shandongcounties_json
+import time as _shandongcounties_time
+import urllib.request as _shandongcounties_urlreq
+import re as _qtv_re
+import urllib.request as _qtv_urlreq
+
+_xizangCHANNELS = [
+    ('satellite', '西藏卫视', '西藏', 'OlyL20211012170000000CH00000029'),
+    ('tibetan', '西藏藏语卫视', '西藏', 'OlyL20211126142400000CH00000012'),
+    ('film', '西藏影视文化', '西藏', 'OlyL20211012175000000CH00000031'),
+]
+
+def _xizangresolve(local_id):
+    import json as _j, re as _re, urllib.request as _u
+    from urllib.parse import urlparse as _up, urlencode as _ue
+    _row = next((r for r in _xizangCHANNELS if r[0] == local_id), None)
+    if not _row:
+        return ('', {})
+    try:
+        _req = _u.Request('https://api.vtibet.cn/xizangmobileinf/rest/xz/cardgroups',
+                          data=_ue({'json': _j.dumps({'cardgroups': 'LIVECAST'})}).encode(),
+                          headers={'Accept': 'application/json, text/javascript, */*; q=0.01',
+                                   'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                                   'Origin': 'https://www.zhufengyunxz.cn',
+                                   'Referer': 'https://www.zhufengyunxz.cn/',
+                                   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'})
+        with _u.urlopen(_req, timeout=6) as _r:
+            _d = _j.loads(_r.read(262144).decode('utf-8', 'replace'))
+        if _d.get('succeed') != 1 or _d.get('error_code') != 0:
+            return ('', {})
+        _cards = [c for _g in (_d.get('cardgroups') or []) for c in (_g.get('cards') or [])]
+        _hits = [c for c in _cards if c.get('id') == _row[3]]
+        if len(_hits) != 1:
+            return ('', {})
+        _raw = str(((_hits[0].get('video') or {}).get('url')) or '')
+        _p = _up(_raw)
+        _q = dict(x.split('=', 1) for x in _p.query.split('&') if '=' in x)
+        if _p.scheme != 'https' or _p.hostname != 'tv.vtibet.cn' \
+                or not _re.match(r'^/live/[A-Za-z0-9._-]{1,96}\.m3u8$', _p.path) \
+                or not _re.match(r'^[a-f0-9]{32}$', _q.get('secret') or '', _re.I) \
+                or not _re.match(r'^[a-f0-9]{8}$', _q.get('time') or '', _re.I):
+            return ('', {})
+        return (_raw, {})
+    except Exception:
+        return ('', {})
+
+
+CHANNELS = [('卫视频道', '西藏卫视', 'xizang:satellite'), ('卫视频道', '西藏藏语卫视', 'xizang:tibetan'), ('西藏', '西藏影视文化', 'xizang:film')]
+_DISPATCH = {'xizang': _xizangresolve}
+
+def channels(): return list(CHANNELS)
+def resolve_sid(sid):
+    pref, _, local = sid.partition(':')
+    fn = _DISPATCH.get(pref)
+    if not fn: return ('', {})
+    try:
+        r = fn(local)
+    except Exception:
+        return ('', {})
+    if isinstance(r, (list, tuple)):
+        return (r[0] if r else '', r[1] if len(r) > 1 else {})
+    return (r or '', {})
+def resolve(name):
+    for grp, nm, sid in CHANNELS:
+        if nm == name or nm.replace(' -15','') == name:
+            return resolve_sid(sid)[0]
+    return ''

@@ -10,7 +10,7 @@ _lock = threading.Lock(); _report = ['测中…']
 def _load(name):
     try:
         import types as _t
-        url = 'https://raw.githubusercontent.com/manyingtv/manying-config/main/模块/' + urllib.parse.quote(name + '.py')
+        url = 'https://manyingtv.github.io/manying-config/' + urllib.parse.quote('模块/' + name + '.py')
         req = urllib.request.Request(url, headers={'User-Agent': UA})
         src = urllib.request.urlopen(req, timeout=15).read().decode('utf-8')
         m = _t.ModuleType('mod_' + name); exec(compile(src, name + '.py', 'exec'), m.__dict__)

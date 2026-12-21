@@ -10,6 +10,7 @@ try:
     _self_mod = _self_types.ModuleType(__name__)
     _self_mod.__dict__ = globals()
     _self_sys.modules[__name__] = _self_mod
+    globals().setdefault('__file__', __name__ + '.py')
 except Exception:
     pass
 import base64

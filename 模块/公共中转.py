@@ -422,6 +422,33 @@ def _ysp_backurls(data):
                 add(v)
     return out
 
+_ysp_entry_cache = {}
+_ysp_entry_lock = threading.Lock()
+_YSP_DIRECT_IDS = {'hnws','bjws','hbws','gxws','cqws','szws','scws','hbws2','cctv6','cctvfyjc','cctvdyjc','cctvhjjc','cetv1','fjdnhz','nxws','xjws','lnws'}
+
+def _ysp_sign_entries(cid, force=False):
+    row = next((r for r in _ysp_CHANNELS if r[0] == cid), None)
+    if not row:
+        return []
+    with _ysp_entry_lock:
+        hit = _ysp_entry_cache.get(cid)
+        if not force and hit and time.time() - hit[1] < 300:
+            return list(hit[0])
+    try:
+        defn = row[4] if len(row) > 4 and row[4] else 'fhd'
+        data = _ysp_play_url(row[2], row[3], defn)
+        _u0 = _ysp_pick_playurl(data)
+        if _u0:
+            urls = [_u0] + [u for u in _ysp_backurls(data) if u != _u0]
+            with _ysp_entry_lock:
+                _ysp_entry_cache[cid] = (urls, time.time())
+            return urls
+    except Exception:
+        pass
+    with _ysp_entry_lock:
+        hit = _ysp_entry_cache.get(cid)
+    return list(hit[0]) if hit else []
+
 _ysp_cache = {}
 
 _ysp_inflight = {}
@@ -1387,6 +1414,16 @@ def normalize_channel (raw :str )->str :
 
 TRUE_4K_CHANNELS ={'cctv4k','cctv8k','cctv164k'}
 
+try:
+    import sys as _dc_sys, types as _dc_types
+    if __name__ not in _dc_sys.modules:
+        _dc_m = _dc_types.ModuleType(__name__)
+        _dc_m.__dict__.update(globals())
+        _dc_sys.modules[__name__] = _dc_m
+except Exception:
+    pass
+
+@dataclasses.dataclass
 class DeviceProfile :
     android_id :str =''
     mac :str =''
@@ -1410,6 +1447,7 @@ class DeviceProfile :
     def from_dict (cls ,d :dict )->'DeviceProfile':
         return cls (**{f .name :str (d .get (f .name ,''))for f in dataclasses .fields (cls )})
 
+@dataclasses.dataclass
 class DeviceState :
     schema_version :int =1 
     profile_source :str =''
@@ -1421,12 +1459,14 @@ class DeviceState :
     registered_at :float =0.0 
     updated_at :float =0.0 
 
+@dataclasses.dataclass
 class Identity :
     x_uid :str =''
     x_fingerprint :str =''
     fingerprint_timestamp_ms :int =0 
     headers :dict =dataclasses .field (default_factory =dict )
 
+@dataclasses.dataclass
 class ChannelEntry :
     channel :str =''
     live_id :str =''
@@ -1458,6 +1498,7 @@ class ChannelEntry :
             kwargs [f .name ]=v 
         return cls (**kwargs )
 
+@dataclasses.dataclass
 class PlaylistCacheEntry :
     body :str =''
     content_type :str =''
@@ -1468,18 +1509,22 @@ class PlaylistCacheEntry :
     proxy_origin :str =''
     proxy_prefix :str =''
 
+@dataclasses.dataclass
 class PlaylistCacheProbe :
     state :str =''
     age_ms :int |None =None 
 
+@dataclasses.dataclass
 class AppStartResult :
     session_key :str =''
 
+@dataclasses.dataclass
 class Live01Result :
     live_url :str =''
     rate :str =''
     rate_name :str =''
 
+@dataclasses.dataclass
 class VdnGetStreamResult :
     final_url :str =''
     app_sign :str =''
@@ -1958,6 +2003,7 @@ class ResolverState :
         else :
             self .sessions .pop (0 ,None )
 
+@dataclasses.dataclass
 class AppSession :
     profile :DeviceProfile 
     identity :Identity 

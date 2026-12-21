@@ -3,6 +3,15 @@
 从93央卫浙54底子拆出，调度加载后起本机服务，坏了只换本文件。
 接口 start() 起服务，play_url(sid) 回本机中转地址，channels() 台表。"""
 from __future__ import annotations
+# 调度exec加载不注册sys.modules，dataclass按__module__找类型会落空；
+# 照93把本模块注册进去且指向活globals，后定义的类也能被找到。
+try:
+    import sys as _self_sys, types as _self_types
+    _self_mod = _self_types.ModuleType(__name__)
+    _self_mod.__dict__ = globals()
+    _self_sys.modules[__name__] = _self_mod
+except Exception:
+    pass
 import base64
 import hashlib
 import http.client
@@ -511,47 +520,6 @@ def _zj_resolve(cid):
             return '', {}
     return '', {}
 
-_diag_lock = threading.Lock()
-
-_diag = {}
-
-_diag_paths = []
-
-def _diag_save_locked():
-    try:
-        data = json.dumps(_diag, ensure_ascii=False)
-    except Exception:
-        return
-    for path in _diag_paths:
-        try:
-            with open(path, 'w', encoding='utf-8') as f:
-                f.write(data)
-            return
-        except Exception:
-            continue
-
-def _diag_load():
-    for path in _diag_paths:
-        try:
-            with open(path, encoding='utf-8') as f:
-                d = json.load(f)
-            if isinstance(d, dict) and d:
-                return d
-        except Exception:
-            continue
-    return {}
-
-def _diag_set(**kw):
-    try:
-        with _diag_lock:
-            if not _diag:
-                _diag.update(_diag_load())
-            _diag.update(kw)
-            _diag['at'] = int(time.time())
-            _diag_save_locked()
-    except Exception:
-        pass
-
 import http.server as _relay_http
 
 _RELAY_PORT = 18978
@@ -601,6 +569,8 @@ def _relay_fetch(url, timeout=10, header=None):
     req = urllib.request.Request(url, headers=h)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read(), r.headers.get('Content-Type', ''), r.geturl()
+
+_XQ_MODULES = []  # 拆分漏带：本模块只管ysp/zj，其它省走各自模块
 
 def _relay_resolve(vod_id):
     """任意台现签：返回 (url, header)。"""
@@ -1418,7 +1388,7 @@ try:
     import sys as _dc_sys, types as _dc_types
     if __name__ not in _dc_sys.modules:
         _dc_m = _dc_types.ModuleType(__name__)
-        _dc_m.__dict__.update(globals())
+        _dc_m.__dict__ = globals()
         _dc_sys.modules[__name__] = _dc_m
 except Exception:
     pass
@@ -3223,10 +3193,10 @@ def _cast_rewrite_all(text, base_url):
             out.append(line)
         elif s.startswith('#'):
             out.append(re.sub(r'URI="([^"]+)"',
-                       lambda m: 'URI="http://127.0.0.1:%d/seg?u=%s"' % (_CAST_PORT, _cast_enc(urllib.parse.urljoin(base_url, m.group(1)))),
+                       lambda m: 'URI="http://127.0.0.1:%d/seg?u=%s"' % (_RELAY_PORT, _cast_enc(urllib.parse.urljoin(base_url, m.group(1)))),
                        line))
         else:
-            out.append('http://127.0.0.1:%d/seg?u=%s' % (_CAST_PORT, _cast_enc(urllib.parse.urljoin(base_url, s))))
+            out.append('http://127.0.0.1:%d/seg?u=%s' % (_RELAY_PORT, _cast_enc(urllib.parse.urljoin(base_url, s))))
     return ''.join(ln + '\n' for ln in out)
 
 _CAST_MAP = {'cctv1': 'cctv1', 'cctv2': 'cctv2', 'cctv3': 'cctv3',
@@ -4046,79 +4016,6 @@ def _relay_unified_serve(handler, path):
         except Exception:
             pass
 
-try:
-    from base.spider import Spider as _BaseSpider
-except Exception:
-    class _BaseSpider(object):
-        pass
-
-def _direct_verify(url, header=None, timeout=6):
-    # 只验 m3u8 清单：Range 拉头 2KB，200/206 且含 #EXTM3U 算活。
-    # 非 m3u8（flv 等）不验，避免误杀。
-    if not url or not url.startswith('http'):
-        return False
-    header = header or {'User-Agent': 'qqlive', 'Referer': 'https://live.cctv.cn/'}
-    if not url or '.m3u8' not in url.split('?')[0].lower():
-        return True
-    try:
-        h = dict(header or {})
-        h['Range'] = 'bytes=0-2047'
-        h.setdefault('Accept', 'application/vnd.apple.mpegurl,*/*')
-        h['Accept-Encoding'] = 'identity'
-        req = urllib.request.Request(url, headers=h)
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            if r.status not in (200, 206):
-                return False
-            return b'#EXTM3U' in r.read(2048)
-    except Exception:
-        return False
-
-_WEISHI_C_FIXED = {'ningxia:nxws', 'heilongjiang:hljws_own',
-                   'jlntv:yanbian'}
-
-_weishi_b_ids = [None]
-
-def _play_non_ysp(sid):
-    mod = sid.split(':', 1)[0] if ':' in sid else ''
-    t0 = time.time()
-    url, header = _relay_resolve(sid)
-    # 安徽/广东/新疆/澳门签空且快失败现签重试一次，慢失败不重试防挂死
-    if not url and mod in ('anhui', 'gdtv', 'xinjiang', 'lotustv') \
-            and time.time() - t0 < 8:
-        url, header = _relay_resolve(sid)
-    if _weishi_b_ids[0] is None:
-        _weishi_b_ids[0] = {x['vod_id'] for x in _all_list()
-                            if x['_grp'] == '卫视频道'
-                            and not x['vod_id'].startswith('ysp:')
-                            and not x['vod_id'].startswith('cztv:')
-                            and x['vod_id'] not in _WEISHI_C_FIXED}
-    # 卫视B类32台单条签址脆：签出验拉清单，失败整路重签一次。
-    # 签址已耗>20秒不验直接回原址；验拉3.5秒；重签截总预算32秒。
-    if url and sid in _weishi_b_ids[0] and time.time() - t0 < 20:
-        vh = header if header else {'User-Agent': _zj_UA}
-        if not _direct_verify(url, vh, timeout=3.5) \
-                and time.time() - t0 < 18:
-            if mod == 'lotustv':
-                _lotustv_cache[0] = 0
-                _lotustv_cache[1] = ''
-            remain = 32 - (time.time() - t0)
-            box = {}
-
-            def _again():
-                box['r'] = _relay_resolve(sid)
-
-            th = threading.Thread(target=_again, daemon=True)
-            th.start()
-            th.join(max(0.1, remain))
-            again = box.get('r')
-            if again and again[0]:
-                url, header = again
-                left = 32 - (time.time() - t0)
-                if left > 0.8:
-                    _direct_verify(url, header if header
-                                   else {'User-Agent': _zj_UA},
-                                   timeout=min(3.5, left))
-    return {'parse': 0, 'url': url, 'header': header}
 
 QTV_MANIFEST = 'https://video11.qtv.com.cn/drm/%s/manifest.m3u8'
 

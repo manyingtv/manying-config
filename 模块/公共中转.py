@@ -3,16 +3,9 @@
 从93央卫浙54底子拆出，调度加载后起本机服务，坏了只换本文件。
 接口 start() 起服务，play_url(sid) 回本机中转地址，channels() 台表。"""
 from __future__ import annotations
-# 调度exec加载不注册sys.modules，dataclass按__module__找类型会落空；
-# 照93把本模块注册进去且指向活globals，后定义的类也能被找到。
-try:
-    import sys as _self_sys, types as _self_types
-    _self_mod = _self_types.ModuleType(__name__)
-    _self_mod.__dict__.update(globals())
-    _self_sys.modules[__name__] = _self_mod
-    globals().setdefault('__file__', __name__ + '.py')
-except Exception:
-    pass
+# 照93：调度exec前注册sys.modules（活globals），本模块不自注册覆盖。
+# 9版两处自注册垫片把调度注册的模块换成快照副本，dataclass/cast类
+# 在sys.modules里找不到，是调度版CCTV投屏独坏、df台能播的差异点。
 import base64
 import hashlib
 import http.client
@@ -1387,14 +1380,6 @@ def normalize_channel (raw :str )->str :
     return key 
 
 TRUE_4K_CHANNELS ={'cctv4k','cctv8k','cctv164k'}
-
-try:
-    import sys as _dc_sys, types as _dc_types
-    _dc_m = _dc_types.ModuleType(__name__)
-    _dc_m.__dict__.update(globals())
-    _dc_sys.modules[__name__] = _dc_m
-except Exception:
-    pass
 
 @dataclasses.dataclass
 class DeviceProfile :
@@ -3614,6 +3599,89 @@ def _relay_seq_note(st, seq):
         st['cast_seq'] = seq
         st['cast_seq_at'] = time.time()
 
+
+def _relay_cast_direct_fallback(st):
+    """cast取票失败时直签兜底，成功回True。"""
+    local = st['local']
+    headers = {'User-Agent': 'qqlive', 'Referer': 'https://live.cctv.cn/'}
+    try:
+        urls = _ysp_sign_entries(local, force=False)
+    except Exception:
+        urls = []
+    for entry_url in urls or []:
+        try:
+            status, text, final = _relay_fetch_list(entry_url, headers)
+            if not 200 <= status < 300 or '#EXTM3U' not in text:
+                continue
+            if '#EXT-X-STREAM-INF' in text:
+                sub_uri = ''
+                lines = text.splitlines()
+                for i, line in enumerate(lines):
+                    if line.startswith('#EXT-X-STREAM-INF') and i + 1 < len(lines):
+                        cand = lines[i + 1].strip()
+                        if cand and not cand.startswith('#'):
+                            sub_uri = cand
+                            break
+                if not sub_uri:
+                    continue
+                status, text, final = _relay_fetch_list(
+                    urllib.parse.urljoin(final, sub_uri), headers)
+                if not 200 <= status < 300 or '#EXTM3U' not in text \
+                        or '#EXT-X-STREAM-INF' in text:
+                    continue
+            st['media'] = final
+            _relay_target_dur(st, text)
+            st['list_text'] = re.sub(
+                r'(?m)^#EXT-X-ENDLIST\s*$', '',
+                _relay_rewrite_unified(text, final, st, headers,
+                                       direct_segs=True))
+            st['list_at'] = time.time()
+            if local == 'cctv1':
+                _diag_set(ticket='直签兜底', list=status, err='')
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def _relay_fetch_cast_once(st, force=False):
+    local = st['local']
+    r = _cast_make_resolver()
+    chan = _CAST_MAP[local]
+    with r.state_cast_lock:
+        r.state.channel_last_access[chan] = now_f64()
+    try:
+        entry = r.ensure_channel(chan, force=force)
+    except Exception as _derr:
+        if local == 'cctv1':
+            _diag_set(ticket='失败', err=(getattr(_derr, 'status', '') or str(_derr)[:60] or type(_derr).__name__))
+        raise
+    if local == 'cctv1':
+        try:
+            _diag_set(ticket='OK%ds' % int(entry.expires_at - now_f64()))
+        except Exception:
+            _diag_set(ticket='OK')
+    # 票快到期后台提前换，不堵播放（猫源 castEnsureTicket 口径）
+    try:
+        if entry.expires_at - now_f64() < 180:
+            r.enqueue_background_refresh(chan)
+    except Exception:
+        pass
+    headers = cctv_playback_headers_for_entry(entry)
+    status, text, final = _relay_fetch_list(entry.final_url, headers)
+    if local == 'cctv1':
+        _diag_set(list=status, seq=_relay_seq(text) if '#EXTM3U' in text else '-',
+                  err='' if 200 <= status < 300 else status)
+    if not 200 <= status < 300 or '#EXTM3U' not in text:
+        err = RuntimeError('upstream m3u8 HTTP %s' % status)
+        err.status = status
+        raise err
+    _relay_target_dur(st, text)
+    st['list_text'] = _relay_rewrite_unified(
+        text, final, st, headers)
+    st['list_at'] = time.time()
+    return True
+
 def _relay_fetch_once(st, force=False):
     """拉一轮清单写入 state；失败抛异常带 status。"""
     local = st['local']
@@ -3623,42 +3691,17 @@ def _relay_fetch_once(st, force=False):
         # 照猫源 relayFetchListOnce cast路：ensureTicket（票10分钟换、
         # 快到期后台提前换、旧票续播30分钟）后拉票清单改写，
         # 分片走本机中转；不拍平子清单、不去ENDLIST、无序号逻辑。
-        r = _cast_make_resolver()
-        chan = _CAST_MAP[local]
-        with r.state_cast_lock:
-            r.state.channel_last_access[chan] = now_f64()
         try:
-            entry = r.ensure_channel(chan, force=force)
-        except Exception as _derr:
-            if local == 'cctv1':
-                _diag_set(ticket='失败', err=(getattr(_derr, 'status', '') or str(_derr)[:60] or type(_derr).__name__))
-            raise
-        if local == 'cctv1':
-            try:
-                _diag_set(ticket='OK%ds' % int(entry.expires_at - now_f64()))
-            except Exception:
-                _diag_set(ticket='OK')
-        # 票快到期后台提前换，不堵播放（猫源 castEnsureTicket 口径）
-        try:
-            if entry.expires_at - now_f64() < 180:
-                r.enqueue_background_refresh(chan)
-        except Exception:
-            pass
-        headers = cctv_playback_headers_for_entry(entry)
-        status, text, final = _relay_fetch_list(entry.final_url, headers)
-        if local == 'cctv1':
-            _diag_set(list=status, seq=_relay_seq(text) if '#EXTM3U' in text else '-',
-                      err='' if 200 <= status < 300 else status)
-        if not 200 <= status < 300 or '#EXTM3U' not in text:
-            err = RuntimeError('upstream m3u8 HTTP %s' % status)
-            err.status = status
-            raise err
-        _relay_target_dur(st, text)
-        st['list_text'] = _relay_rewrite_unified(
-            text, final, st, headers)
-        st['list_at'] = time.time()
-        return True
+            return _relay_fetch_cast_once(st, force=force)
+        except Exception as _cerr:
+            # cast取票失败兜底：同模块直签台表有CCTV26台，走直签
+            # 现签+子清单滚动+分片直连（照直签15台），留诊断标记，
+            # 不悄悄跳。cast恢复后下轮刷新仍先走cast。
+            if _relay_cast_direct_fallback(st):
+                return True
+            raise _cerr
     # 直签13台：子清单滚动优先，拉不到才现签
+
     headers = {'User-Agent': 'qqlive', 'Referer': 'https://live.cctv.cn/'}
     if not force and st.get('media'):
         try:

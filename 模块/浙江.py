@@ -129,3 +129,247 @@ def resolve(name):
         return ''
     url, _header = _cztvresolve(local)
     return url or ''
+
+# ---- 浙江地方/省级台（54底子拆入） ----
+_zj_NINGBO_PAGE = 'https://www.ncmc.nbtv.cn/gbds/folder8458/NBTV%d/index.shtml'
+
+_zj_NINGBO_PLAYER_HOST = 'web.ncmc.nbtv.cn'
+
+_zj_NINGBO_SIGN_URL = 'https://em.chinamcloud.com/player/encryptUrl'
+
+_zj_NINGBO_MEDIA_HOST = 'liveplay8.nbtv.cn'
+
+_zj_HANGZHOU_API = 'https://mapi.hoolo.tv/api/v1/channel_detail.php'
+
+_zj_HANGZHOU_REFERER = 'https://tv.hoolo.tv/'
+
+_zj_QKAN_PLAY_API = 'https://www.qukanvideo.com/h5/channel/view/item/AntiTheft/playUrl'
+
+_zj_QKAN_DETAIL_API = 'https://www.qukanvideo.com/h5/w/detail'
+
+_zj_SHAOXING_API = 'https://app.shaoxing.com.cn/video/player/'
+
+_zj_UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36')
+
+_zj_TIMEOUT = 8
+
+_zj_CHANNELS = [
+    ('nb1', '宁波新闻综合', '宁波', 1),
+    ('nb2', '宁波经济生活', '宁波', 2),
+    ('nb3', '宁波都市文体', '宁波', 3),
+    ('nb4', '宁波影视剧', '宁波', 4),
+    ('tz1', '天台和合频道', '台州', '1783497905770300'),
+    ('hz1', '杭州综合', '杭州', (16, 'hztv1')),
+    ('hz2', '西湖明珠', '杭州', (17, 'hztv2')),
+    ('hz3', '杭州生活', '杭州', (18, 'hztv3')),
+    ('hz4', '杭州影视', '杭州', (21, 'hztv4')),
+    ('hz5', '杭州青少体育', '杭州', (20, 'hztv5')),
+    ('jx1', '嘉兴新闻综合', '嘉兴', '1675942165226154'),
+    ('jx2', '嘉兴文化影视', '嘉兴', '1675149625220101'),
+    ('jx3', '嘉兴公共频道', '嘉兴', '1675149601192103'),
+    ('sx1', '绍兴新闻综合', '绍兴', ('78', '新闻综合')),
+    ('sx2', '绍兴公共', '绍兴', ('75', '公共频道')),
+    ('sx3', '绍兴文化影视', '绍兴', ('74', '文化影视')),
+    ('zj1', '东阳新闻综合', '浙江地方', ('1681113308206040', '综合频道')),
+    ('zj2', '衢江综合', '浙江地方', ('1700720505174325', '衢江电视台')),
+    ('zj3', '江山电视一套', '浙江地方', ('1623117710666335', '江山电视一套')),
+]
+
+def _zj_get(url, headers=None):
+    h = {'User-Agent': _zj_UA, 'Accept-Encoding': 'identity'}
+    if headers:
+        h.update(headers)
+    req = urllib.request.Request(url, headers=h)
+    with urllib.request.urlopen(req, timeout=_zj_TIMEOUT) as r:
+        try:
+            return r.read(1024 * 1024).decode('utf-8', 'ignore')
+        except http.client.IncompleteRead as e:
+            return e.partial.decode('utf-8', 'ignore')
+
+def _zj_post(url, data, headers=None, json_body=False):
+    h = {'User-Agent': _zj_UA, 'Accept-Encoding': 'identity'}
+    if headers:
+        h.update(headers)
+    if json_body:
+        body = json.dumps(data).encode('utf-8')
+        h['Content-Type'] = 'application/json;charset=utf-8'
+    else:
+        body = urllib.parse.urlencode(data).encode('utf-8')
+        h['Content-Type'] = 'application/x-www-form-urlencoded;charset=UTF-8'
+    req = urllib.request.Request(url, data=body, headers=h)
+    with urllib.request.urlopen(req, timeout=_zj_TIMEOUT) as r:
+        try:
+            return r.read(512 * 1024).decode('utf-8', 'ignore')
+        except http.client.IncompleteRead as e:
+            return e.partial.decode('utf-8', 'ignore')
+
+def _zj_ningbo(number):
+    page = _zj_NINGBO_PAGE % number
+    html = _zj_get(page)
+    m = re.search(r'createLivePlayer\(\s*["\']([0-9a-f]{32})["\']', html)
+    s = re.search(r'https://web\.ncmc\.nbtv\.cn/vms/site/nbtv/media/playerJson/liveChannel/[0-9a-f]{32}\.js', html)
+    if not m or not s:
+        return ''
+    channel_id = m.group(1)
+    script = _zj_get(s.group(0))
+    p = re.search(r'player_playerParamProfile\s*:\s*["\']([^"\']+)["\']', script)
+    if not p:
+        return ''
+    profile = json.loads(_zj_get(p.group(1)))
+    jsonp = _zj_get('https://%s/vms/site/nbtv/liveChannel/PC/%s.jsonp' % (_zj_NINGBO_PLAYER_HOST, channel_id))
+    prefix = 'callback_%s(' % channel_id
+    jsonp = jsonp.strip().rstrip(';')
+    if not jsonp.startswith(prefix):
+        return ''
+    data = json.loads(jsonp[len(prefix):-1])
+    media = json.loads(data['C_Address'][len('mr://j:'):])
+    stream = ''
+    for item in media.get('playerUrl') or []:
+        if isinstance(item.get('url'), str) and '.m3u8' in item['url']:
+            stream = item['url']
+            break
+    if not stream or _zj_NINGBO_MEDIA_HOST not in stream:
+        return ''
+    config = profile.get('paramsConfig') or {}
+    origin = 'https://' + _zj_NINGBO_MEDIA_HOST
+    index = -1
+    for i, item in enumerate(config.get('cdnConfig') or []):
+        if item.get('H5PublishHost') == origin:
+            index = i
+            break
+    if index < 0 or not config.get('cdnConfigEncrypt'):
+        return ''
+    text = _zj_post(_zj_NINGBO_SIGN_URL,
+                 {'url': stream, 'playType': 'live', 'type': 'cdn',
+                  'cdnEncrypt': config['cdnConfigEncrypt'], 'cdnIndex': index},
+                 headers={'Referer': page, 'Origin': 'https://www.ncmc.nbtv.cn'},
+                 json_body=True)
+    payload = json.loads(text)
+    if payload.get('code') != '0000' or not payload.get('url'):
+        return ''
+    return payload['url']
+
+def _zj_hangzhou(param):
+    cid, code = param
+    text = _zj_get('%s?channel_id=%d&_=%d' % (_zj_HANGZHOU_API, cid, int(time.time() * 1000)),
+                headers={'Referer': _zj_HANGZHOU_REFERER, 'Accept': 'application/json'})
+    payload = json.loads(text)
+    row = None
+    for item in payload if isinstance(payload, list) else []:
+        if int(item.get('id') or 0) == cid:
+            row = item
+            break
+    if not row or str(row.get('is_stopped')) == '1':
+        return ''
+    for stream in row.get('channel_stream') or []:
+        if stream.get('stream_name') == 'hd' and stream.get('m3u8'):
+            url = stream['m3u8']
+            if '/%s/hd/live.m3u8' % code in url:
+                return url.replace('http://', 'https://', 1)
+    return ''
+
+def _zj_qukan(live_id, check_name=None):
+    if check_name:
+        text = _zj_get('%s?activityId=%s' % (_zj_QKAN_DETAIL_API, live_id))
+        payload = json.loads(text)
+        row = (payload.get('value') or {}).get('windowDetail') or {}
+        if (payload.get('code') != 0 or str(row.get('sourceId')) != live_id
+                or row.get('name') != check_name or row.get('programLive') != 1
+                or row.get('publish') != 1):
+            return ''
+    sign = hashlib.md5((live_id + 'NoFeelings').encode('utf-8')).hexdigest()
+    text = _zj_post(_zj_QKAN_PLAY_API,
+                 {'source': 'web', 'liveId': live_id, 'sign': sign},
+                 headers={'Referer': 'https://www.qukanvideo.com/cloud/h5/' + live_id,
+                          'Origin': 'https://www.qukanvideo.com'})
+    payload = json.loads(text)
+    value = payload.get('value') or {}
+    if payload.get('code') != 0 or value.get('playState') != 0 or not value.get('url'):
+        return ''
+    url = value['url']
+    # hls 别名入口换成实际媒体主机，相对分片才对得上
+    m = re.match(r'https://hls\.quklive\.com/live/(play-[a-z0-9-]+\.quklive\.com)/(\d+)\.m3u8(\?.*)?$', url)
+    if m and m.group(2) == live_id:
+        url = 'https://%s/live/%s.m3u8%s' % (m.group(1), live_id, m.group(3) or '')
+    return url
+
+def _zj_shaoxing(param):
+    cid, raw_name = param
+    rows = []
+    try:
+        detail = json.loads(_zj_get('%sstream?stream_id=%s&site_id=10001' % (_zj_SHAOXING_API, cid)))
+        if isinstance(detail, dict) and detail.get('id') is not None:
+            rows.append(detail)
+    except Exception:
+        pass
+    try:
+        payload = json.loads(_zj_get(_zj_SHAOXING_API + 'streamlist?site_id=10001&live_type=1'))
+        for item in payload.get('data') or []:
+            rows.append(item)
+    except Exception:
+        pass
+    for row in rows:
+        name = re.sub(r'\s+', '', str(row.get('name') or '')).replace('频道', '')
+        raw = raw_name.replace('频道', '')
+        if str(row.get('live_type')) != '1':
+            continue
+        if str(row.get('id')) != cid and name != raw:
+            continue
+        urls = []
+        if int(row.get('play_control') or 0) != 0:
+            try:
+                control = json.loads(_zj_get(
+                    '%sgetcontrol?stream_id=%s&site_id=10001' % (_zj_SHAOXING_API, row.get('id'))))
+                if control.get('state') is True and control.get('data'):
+                    urls = [control['data']]
+            except Exception:
+                pass
+        if not urls:
+            for key in ('play_url_hd', 'play_url', 'play_url_sd'):
+                v = row.get(key)
+                if isinstance(v, str) and v.strip() and v not in urls:
+                    urls.append(v)
+        for url in urls:
+            try:
+                text = _zj_get(url, headers={'Accept': 'application/vnd.apple.mpegurl'})
+                if text.lstrip().startswith('#EXTM3U'):
+                    return url
+            except Exception:
+                continue
+    return ''
+
+def _zj_resolve(cid):
+    for row in _zj_CHANNELS:
+        if row[0] != cid:
+            continue
+        city, param = row[2], row[3]
+        try:
+            if city == '宁波':
+                return _zj_ningbo(param), {}
+            if city == '杭州':
+                return _zj_hangzhou(param), {'Referer': _zj_HANGZHOU_REFERER}
+            if city == '绍兴':
+                return _zj_shaoxing(param), {}
+            if city == '浙江地方':
+                return _zj_qukan(param[0], param[1]), {'Referer': 'https://www.qukanvideo.com/'}
+            return _zj_qukan(param), {'Referer': 'https://www.qukanvideo.com/'}
+        except Exception:
+            return '', {}
+    return '', {}
+
+
+CHANNELS_ALL = [['卫视频道', '浙江卫视', 'cztv:cztv-101'], ['浙江', '宁波新闻综合', 'zj:nb1'], ['浙江', '宁波经济生活', 'zj:nb2'], ['浙江', '宁波都市文体', 'zj:nb3'], ['浙江', '宁波影视剧', 'zj:nb4'], ['浙江', '天台和合频道', 'zj:tz1'], ['浙江', '杭州综合', 'zj:hz1'], ['浙江', '西湖明珠', 'zj:hz2'], ['浙江', '杭州生活', 'zj:hz3'], ['浙江', '杭州影视', 'zj:hz4'], ['浙江', '杭州青少体育', 'zj:hz5'], ['浙江', '嘉兴新闻综合', 'zj:jx1'], ['浙江', '嘉兴文化影视', 'zj:jx2'], ['浙江', '嘉兴公共频道', 'zj:jx3'], ['浙江', '绍兴新闻综合', 'zj:sx1'], ['浙江', '绍兴公共', 'zj:sx2'], ['浙江', '绍兴文化影视', 'zj:sx3'], ['浙江', '东阳新闻综合', 'zj:zj1'], ['浙江', '衢江综合', 'zj:zj2'], ['浙江', '江山电视一套', 'zj:zj3'], ['浙江', '钱江都市', 'cztv:cztv-102'], ['浙江', '浙江经济生活', 'cztv:cztv-103'], ['浙江', '浙江教科影视', 'cztv:cztv-104'], ['浙江', '浙江民生休闲', 'cztv:cztv-106'], ['浙江', '浙江新闻', 'cztv:cztv-107'], ['浙江', '浙江少儿', 'cztv:cztv-108'], ['浙江', '浙江国际', 'cztv:cztv-110'], ['浙江', '之江纪录', 'cztv:cztv-112']]
+
+def channels_all(): return list(CHANNELS_ALL)
+def resolve_sid(sid):
+    pref, _, local = sid.partition(':')
+    if sid == 'cztv:cztv-101':
+        return (resolve('浙江卫视'), HEADERS)
+    try:
+        r = _zj_resolve(local) if pref == 'zj' else _cztvresolve(local)
+    except Exception:
+        return ('', {})
+    if isinstance(r, (list, tuple)):
+        return (r[0] if r else '', r[1] if len(r) > 1 else {})
+    return (r or '', {})

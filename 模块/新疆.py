@@ -453,3 +453,12 @@ def resolve(name):
         return r[0] if isinstance(r,tuple) else (r or '')
     except Exception:
         return ''
+
+CHANNELS_ALL = [['卫视频道', '新疆卫视 -15', 'xinjiang:xjtv-1'], ['新疆', '维吾尔语新闻综合', 'xinjiang:xjtv-2'], ['新疆', '哈萨克语新闻综合', 'xinjiang:xjtv-3'], ['新疆', '新疆汉语综艺', 'xinjiang:xjtv-4'], ['新疆', '维吾尔语影视', 'xinjiang:xjtv-5'], ['新疆', '新疆体育健康', 'xinjiang:xjtv-7'], ['新疆', '新疆少儿', 'xinjiang:xjtv-8']]
+
+def channels_all(): return list(CHANNELS_ALL)
+def resolve_sid(sid):
+    for grp, nm, s in CHANNELS_ALL:
+        if s == sid:
+            return (resolve(nm), globals().get('HEADERS', {}))
+    return ('', {})

@@ -2,6 +2,7 @@
 # 不自注册、不覆盖、不做快照副本；cast26 的 dataclass/Resolver 依赖
 # sys.modules[cls.__module__] 反查，任何自注册垫片都会让 CCTV 投屏 502
 # 而 df 台照常能播。替换仓库 模块/公共中转.py 后必须重启壳（调度有内存缓存）。
+# 加固：relay 清单取票异步化，请求线程最多等2.5秒，杜绝转圈连接超时。
 """公共中转模块：央视投屏26+直签中转、青岛/深圳/广西/广电云本机中转。
 从93央卫浙54底子拆出，调度加载后起本机服务，坏了只换本文件。
 接口 start() 起服务，play_url(sid) 回本机中转地址，channels() 台表。"""
@@ -788,13 +789,15 @@ class _RelayHandler(_relay_http.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, code, body, ctype):
+    def _send(self, code, body, ctype, extra_headers=None):
         if isinstance(body, str):
             body = body.encode()
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         try:
             if self.command != 'HEAD':
@@ -3980,12 +3983,19 @@ def _relay_unified_serve(handler, path):
         # 调度点台302直达本relay，播放器UA可能是qqlive，拦截会回文本致2004。
         if local == 'cctv1':
             _diag_inc('index')
-        ok = _relay_refresh(st)
-        if not st['list_text'] or (not ok and st['mode'] != 'direct'
-                                   and time.time() - st['list_at'] > 20):
-            return handler._send(502, 'relay sign failed', 'text/plain')
-        return handler._send(200, st['list_text'],
-                             'application/vnd.apple.mpegurl')
+        # 防转圈：会话注册/现签/失败60s节流一律放后台，请求线程最多等
+        # _RELAY_INDEX_WAIT 秒；旧版把这些同步挂在播放器连接上，
+        # 多步串行+force重试轻松超过播放器超时，表现就是一直转圈连接超时。
+        if (not st['list_text']
+                or time.time() - st['list_at'] >= _relay_fresh_ms(st)):
+            _relay_index_async(st).wait(_RELAY_INDEX_WAIT)
+        if st['list_text']:
+            return handler._send(200, st['list_text'],
+                                 'application/vnd.apple.mpegurl')
+        if local == 'cctv1':
+            _diag_inc('index_wait')
+        return handler._send(503, 'relay signing, retry', 'text/plain',
+                             {'Retry-After': '1'})
     entry = st['seg_map'].get(name)
     if not entry:
         if local == 'cctv1':
@@ -4568,6 +4578,35 @@ def resolve_sid(sid):
     return play_url(sid), HEADERS
 
 
+# ================= 防转圈：清单取票异步化 =================
+_RELAY_INDEX_WAIT = 2.5
+_RELAY_PENDING = {}
+_RELAY_PENDING_LOCK = threading.Lock()
+
+
+def _relay_index_async(st):
+    """触发一次后台取票，返回 Event；同一个台同时只起一个取票线程。"""
+    local = st['local']
+    with _RELAY_PENDING_LOCK:
+        ev = _RELAY_PENDING.get(local)
+        if ev is not None:
+            return ev
+        ev = threading.Event()
+        _RELAY_PENDING[local] = ev
+        def _work():
+            try:
+                _relay_refresh(st)
+            except Exception:
+                pass
+            finally:
+                with _RELAY_PENDING_LOCK:
+                    _RELAY_PENDING.pop(local, None)
+                ev.set()
+        threading.Thread(target=_work, daemon=True,
+                         name='relay-sign-' + str(local)).start()
+        return ev
+
+
 # ================= 调度版自检（新增，不改原有任何行为） =================
 def selftest():
     """不联网、不取票。确认 sys.modules 是活 globals、cast/dataclass 反查正常、
@@ -4610,8 +4649,11 @@ def selftest():
                                  ('start', 'play_url', 'gx_rows', 'resolve_sid', 'channels'))
         out['cast_map_size'] = len(_CAST_MAP)
         out['ysp_direct_ids'] = sorted(_YSP_DIRECT_IDS)
+        out['index_wait_sec'] = _RELAY_INDEX_WAIT
+        out['async_index_ok'] = callable(globals().get('_relay_index_async'))
         out['ok'] = bool(out['sys_modules_live'] and not bad
-                         and out['interface_ok'] and out['relay_cast_same_port'])
+                         and out['interface_ok'] and out['relay_cast_same_port']
+                         and out['async_index_ok'])
     except Exception as _e:
         out['ok'] = False
         out['error'] = type(_e).__name__ + ':' + str(_e)[:200]

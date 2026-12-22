@@ -2179,15 +2179,30 @@ class Resolver :
                 if self .state .zap_pending ==channel :
                     self .state .zap_pending =''
     def rotate_device_on_400 (self ,reason :str )->bool :
-        # 12版固定身份：400 不再废弃/更换设备身份，只清会话与缓存，
-        # 用同一存档身份重建会话重试一次。
+        # 13版恢复猫源口径：400限次换新身份（5分钟一次、每天最多5次）
+        now =now_f64 ()
         with self .state_cast_lock :
+            if now -self .state .last_device_wipe_at <300.0 :
+                return False
+            day =time .strftime ('%Y-%m-%d',time .localtime (now ))
+            if self .state .device_wipe_day !=day :
+                self .state .device_wipe_day =day
+                self .state .device_wipe_count =0
+            if self .state .device_wipe_count >=5 :
+                log ('[设备] 24小时内已自动换新身份 5 次，停止自动更换',min_interval =60.0 )
+                return False
+            self .state .last_device_wipe_at =now
+            self .state .device_wipe_day =day
+            self .state .device_wipe_count +=1
+            wipe_no =self .state .device_wipe_count
+            target =self .slot_device_json_path (0 )
             self .state .sessions .pop (0 ,None )
             self .state .cache .clear ()
             self .state .playlist_cache .clear ()
             self .state .channel_failures .clear ()
             self .state .channel_last_access .clear ()
-        log (f'[设备] 检测到 400 ({reason })，保留固定身份，只清会话重试')
+        create_and_save_new_device (target )
+        log (f'[设备] 检测到 400 ({reason })，旧身份已废弃，换新设备身份 (今日第 {wipe_no } 次)')
         return True
     def get_slot_for_channel (self ,channel :str )->int :
         return 0 
@@ -2458,9 +2473,9 @@ class Resolver :
         target_json =device_json or self .args .device_json 
         if device_state is None :
             device_state ,existed =load_device_state (target_json )
-            # 12版固定身份：已有存档一律复用，不因上次注册未成功换新；
-            # 只有首次无存档时把刚生成的身份立即落盘。
-            if not existed and save_to_disk :
+            # 13版恢复猫源口径：无存档或registered_at<=0注册未成功就换新身份重试
+            if (not existed or device_state .registered_at <=0.0 )and save_to_disk :
+                device_state =default_device_state ()
                 device_state .updated_at =now_f64 ()
                 try :
                     save_device_state (target_json ,device_state )
@@ -2474,14 +2489,13 @@ class Resolver :
         client =self .new_ytpaddr_client ()
         app_start =self .app_start_flow (client ,profile ,identity ,app_channel ,version )
         session_key =app_start .session_key 
-        # 12版固定身份：已有 cloud_guid 直接复用，不重复云注册；
-        # 没有才注册，注册结果在下面存档。
-        cloud_guid =device_state .cloud_guid
-        if not cloud_guid :
-            try :
-                cloud_guid =self .cloud_registration_flow (identity ,identity .x_uid )
-            except YsptpError as reg_err :
-                raise YsptpError (f'cloud device registration failed: {reg_err }') 
+        # 13版恢复猫源口径：每次云校验/注册拿guid，存档guid只作兜底
+        try :
+            cloud_guid =self .cloud_registration_flow (identity ,identity .x_uid )
+        except YsptpError as reg_err :
+            raise YsptpError (f'cloud device registration failed: {reg_err }')
+        if not cloud_guid and device_state .cloud_guid :
+            cloud_guid =device_state .cloud_guid 
         if not cloud_guid :
             raise YsptpError ('cloud device registration failed: empty guid, fallback to 1080p')
         now =now_f64 ()
@@ -3142,7 +3156,7 @@ def _cast_make_resolver():
             return _cast_resolver
         d = _cast_data_dir()
         args = argparse.Namespace(
-            host='127.0.0.1', port=_CAST_PORT, timeout=4.0, insecure_tls=False,
+            host='127.0.0.1', port=_CAST_PORT, timeout=10.0, insecure_tls=False,
             cache_ttl=600.0, stale_while_refresh_ttl=1800.0,
             refresh_error_cooldown=60.0,
             playlist_cache_ttl=2.0, background_refresh_queue_limit=4,
@@ -3556,7 +3570,7 @@ def _relay_fetch_list(url, headers):
                 return None
         opener = urllib.request.build_opener(_NoRedirect)
         try:
-            with opener.open(req, timeout=4) as r:
+            with opener.open(req, timeout=10) as r:
                 status = r.status
                 location = r.headers.get('Location')
                 text = r.read().decode('utf-8', 'replace')

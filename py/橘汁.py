@@ -17,8 +17,14 @@
   与 versionName 去点后的 '3080' 恰好相同。
 - 证书指纹 MD5/SHA1：APK 签名证书 META-INF/CERT.RSA（CN=waibuzuanyong，v1+v2 签名）DER 字节的
   MD5/SHA1，大写十六进制——与 app 运行时 SignatureUtils 从自身证书现算的格式一致。
-- host http://juziappcc.hzhcbkj.cn：APK 内嵌加密配置 OSS_URLS 解密出的 5 个 az.txt 地址
-  （gexuanyi.top 系官方域名配置通道）2026-11-26 实拉 4 个一致返回 {"domain": 该 host, "enabled": true}。
+- host https://vip1.hzhcbkj.cn：官方 az.txt 配置通道 2026-12-22 实拉 3 处一致返回
+  {"domain": 该 host, "enabled": true}（旧 http://juziappcc.hzhcbkj.cn 已下线，电视回 502）。
+  az.txt 通道地址（APK 内嵌加密配置 OSS_URLS 解密原文，换域名时先实拉这 5 条定新 host）：
+  http://tenxuncos.gexuanyi.top/az.txt
+  http://oss.gexuanyi.top/az.txt
+  http://oss2.gexuanyi.top/az.txt
+  https://1844283286.cdn.123clouddisk.com/1844283286/yybfyynb/az.txt
+  https://1848463092.cdn.123clouddisk.com/1848463092/cct/az.txt
   本文件只写死当前值，运行时不拉 az.txt；host 变更时可用 ext 覆盖（见 Spider.init）。
 - RSA 公钥 / h[0] / h[1]：APK 内嵌加密配置 HIJLKMO / 密钥碎片拼接 / SAFE_SECRET_KEY 的解密值，
   与旧 jar 硬编码值逐字一致（协议未换代）。
@@ -422,7 +428,7 @@ APP_PKG = 'com.asjdhjhd.mgd.p3'                       # APK 包名 / 内嵌配�
 APP_VERSION = '3.0.8.0'                               # APK versionName（versionCode 3080）
 CERT_MD5 = '3A4A23871C21D1F00D75C58AB5F688F8'         # APK 签名证书 MD5（大写 hex）
 CERT_SHA1 = '8F2E5859B53F5F488F7021A07B7EFA62EB8FEDBD'  # APK 签名证书 SHA1（大写 hex）
-DEFAULT_HOST = 'http://juziappcc.hzhcbkj.cn'         # 官方 az.txt 2026-11-26 返回的现行 domain
+DEFAULT_HOST = 'https://vip1.hzhcbkj.cn'              # 官方 az.txt 2026-12-22 返回的现行 domain（旧 juziappcc 已下线回502）
 BUILTIN_CFG = {
     'host': DEFAULT_HOST,
     'pkg': APP_PKG,

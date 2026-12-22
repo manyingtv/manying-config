@@ -1,1 +1,0 @@
-{"lives":[{"name":"直播","type":0,"url":"http://127.0.0.1:18977/merged.m3u?v=20261221diaodu"},{"name":"央卫浙直播","type":0,"url":"http://127.0.0.1:18977/ywz.m3u?v=20261221diaodu"}],"sites":[{"api":"./模块/豆瓣调度.py","changeable":1,"key":"DoubanDiaodu","name":"豆瓣调度","quickSearch":0,"searchable":0,"type":3}]}

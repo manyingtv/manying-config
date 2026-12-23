@@ -20,15 +20,6 @@
       "changeable": 0
     },
     {
-      "key": "LunboProbe2",
-      "name": "🔧轮播回退探针2",
-      "type": 3,
-      "api": "./轮播回退探针2.py",
-      "searchable": 0,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
       "key": "Gulu",
       "name": "咕噜app",
       "type": 3,

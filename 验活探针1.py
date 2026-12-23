@@ -2,7 +2,9 @@
 """验活探针1：逐台测调度央卫浙清单+分片，坏台自动生成文本一页汇总。
 用法：进站先点豆瓣站让18977起来，再进本探针点「全部验活」或分组卡，
 等测完重进详情看报告，只截一图。央视投屏/直签串行慢测防风控，
-不自动全测、不悄悄跳别线，坏就是坏写清原因。
+不自动全测。2026-12-23用户定口径：全部验活跳过港澳台国际（单独点
+分组卡照常测），咪咕/咕噜线测了不计坏，清单200认FLV/TS直流，
+国内线只复测502/403（并发2），坏台报告带主机名。
 """
 from __future__ import annotations
 import os, re, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
@@ -22,7 +24,9 @@ _lock = threading.Lock()
 _ysp_lock = threading.Lock()          # 央视投屏/直签串行，防连点冷却
 _state = {'running': False, 'scope': '', 'total': 0, 'done': 0,
           'ok': 0, 'bad': [], 'slow': [], 'started': 0, 'finished': 0,
-          'note': '没测：点全部验活或分组卡开始', 'txt_path': '', 'ver': ''}
+          'note': '没测：点全部验活或分组卡开始', 'txt_path': '', 'ver': '',
+          'all_total': 0, 'skipped': 0, 'mg_bad': [], 'first_bad': 0,
+          'rescued': 0, 'retest_total': 0, 'retest_done': 0, 'phase': ''}
 
 
 def _get(url, timeout=8, max_bytes=262144, range_bytes=0):
@@ -41,7 +45,7 @@ def _get(url, timeout=8, max_bytes=262144, range_bytes=0):
         except Exception:
             body = b''
         return e.code, body, url, time.time() - t0, \
-            body[:60].decode('utf-8', 'ignore').strip()
+            _clean_err(body[:512].decode('utf-8', 'ignore'))
     except Exception as e:
         return 0, b'', url, time.time() - t0, type(e).__name__
 
@@ -77,6 +81,60 @@ def _is_ysp(url):
     return sid.startswith('ysp:')
 
 
+def _clean_err(s):
+    """回包片段压一行：去标签、并空白、截断40字。"""
+    s = re.sub(r'<[^>]*>', ' ', s or '')
+    s = re.sub(r'\s+', ' ', s).strip()
+    return s[:40]
+
+
+def _looks_stream(data):
+    """FLV/TS直流形态（同nianhuo判法）：轮播直流回200不是清单。"""
+    if not data:
+        return False
+    if data[:3] == b'FLV':
+        return True
+    if data[0] == 0x47:
+        checks = [i for i in (188, 376, 564) if i < len(data)]
+        return all(data[i] == 0x47 for i in checks) if checks else True
+    for i in range(min(len(data) - 188, 1024)):
+        if data[i] == 0x47 and data[i + 188] == 0x47:
+            return True
+    return False
+
+
+def _body_kind(body):
+    head = (body or b'')[:512].decode('utf-8', 'ignore').strip().lower()
+    if not head:
+        return '空'
+    if head.startswith('<'):
+        return 'HTML'
+    if head[0] in '{[':
+        return 'JSON'
+    return '其它形态'
+
+
+def _is_mg(url):
+    """咪咕/play/、咕噜/gplay/现签线：测了不计坏。回'咪咕'/'咕噜'/''。"""
+    path = urllib.parse.urlparse(url).path or ''
+    if path.startswith('/play/'):
+        return '咪咕'
+    if path.startswith('/gplay/'):
+        return '咕噜'
+    return ''
+
+
+def _host_label(url):
+    mg = _is_mg(url)
+    if mg:
+        return mg
+    return urllib.parse.urlparse(url).hostname or '-'
+
+
+def _skip_group(group):
+    return any(k in (group or '') for k in ('台湾', '港澳', '国际'))
+
+
 def _test_one(item):
     """测一条线：清单 -> (变体) -> 首分片。回 (好坏, 原因, 耗时)。"""
     group, name, url = item[0], item[1], item[2]
@@ -89,9 +147,14 @@ def _test_one(item):
         txt = body.decode('utf-8', 'ignore')
         if status in (200, 206) and '#EXTM3U' in txt[:2048]:
             break
-        last = '清单%s %s' % (status or '连不上', err)
+        if status in (200, 206):
+            if _looks_stream(body):   # FLV/TS直流算活（轮播）
+                return True, '', time.time() - t0
+            return False, '清单%d %s' % (status, _body_kind(body)), \
+                time.time() - t0
+        last = '清单%s %s' % (status or '连不上', _clean_err(err))
         if status not in (403, 502, 0) or attempt == 2:
-            return False, last, time.time() - t0
+            return False, last.rstrip(), time.time() - t0
         time.sleep(1)
     # 主清单先下变体，媒体清单直接拿分片
     if '#EXT-X-STREAM-INF' in txt:
@@ -100,16 +163,22 @@ def _test_one(item):
             return False, '主清单无变体', time.time() - t0
         status, body, final, dt, err = _get(variant, timeout=8)
         txt = body.decode('utf-8', 'ignore')
+        if status in (200, 206) and _looks_stream(body):
+            return True, '', time.time() - t0
         if status not in (200, 206) or '#EXTM3U' not in txt[:2048]:
-            return False, '变体清单%s %s' % (status or '连不上', err), \
-                time.time() - t0
+            why = ('变体清单%d %s' % (status, _body_kind(body))) \
+                if status in (200, 206) else \
+                ('变体清单%s %s' % (status or '连不上', _clean_err(err)))
+            return False, why.rstrip(), time.time() - t0
     seg = _first_uri(txt, final)
     if not seg:
         return False, '清单无分片', time.time() - t0
     status, body, final, dt, err = _get(seg, timeout=8, max_bytes=65536,
                                         range_bytes=65536)
     if status not in (200, 206) or not body:
-        return False, '分片%s %s' % (status or '连不上', err), time.time() - t0
+        return False, ('分片%s %s' % (status or '连不上',
+                                      _clean_err(err))).rstrip(), \
+            time.time() - t0
     return True, '', time.time() - t0
 
 
@@ -127,14 +196,27 @@ def _report_text():
         s = dict(_state)
         bad = list(s['bad'])
         slow = list(s['slow'])
+        mg_bad = list(s.get('mg_bad') or [])
     lines = []
-    if s['running']:
-        lines.append('验活测中 %s 已测%d/%d 好%d 坏%d 用时%d秒 测完重进本页'
+    if s['running'] and s.get('phase') == '复测':
+        lines.append('验活复测中 %s 复测%d/%d 首测坏%d 已救回%d '
+                     '用时%d秒 测完重进本页'
+                     % (s['scope'], s['retest_done'], s['retest_total'],
+                        s['first_bad'], s['rescued'],
+                        int(time.time() - s['started'])))
+    elif s['running']:
+        lines.append('验活测中 %s 已测%d/%d 好%d 坏%d 跳过%d '
+                     '咪咕咕噜坏%d(不计) 用时%d秒 测完重进本页'
                      % (s['scope'], s['done'], s['total'], s['ok'],
-                        len(bad), int(time.time() - s['started'])))
-    elif s['total']:
-        lines.append('验活完成 %s 共%d条线 好%d 坏%d 慢%d 用时%d秒 %s'
-                     % (s['scope'], s['total'], s['ok'], len(bad),
+                        len(bad), s['skipped'], len(mg_bad),
+                        int(time.time() - s['started'])))
+    elif s['total'] or s.get('all_total'):
+        lines.append('验活完成 %s 共%d条线 实测%d 跳过%d 好%d '
+                     '真坏%d(首测坏%d 复测救回%d) '
+                     '咪咕咕噜坏%d(不计) 慢%d 用时%d秒 %s'
+                     % (s['scope'], s['all_total'] or s['total'],
+                        s['total'], s['skipped'], s['ok'], len(bad),
+                        s['first_bad'], s['rescued'], len(mg_bad),
                         len(slow), int(s['finished'] - s['started']),
                         s['ver']))
     else:
@@ -144,6 +226,9 @@ def _report_text():
     if bad:
         lines.append('--- 坏台%d条 ---' % len(bad))
         lines += bad
+    if mg_bad:
+        lines.append('--- 咪咕咕噜坏%d条(不计坏) ---' % len(mg_bad))
+        lines += mg_bad
     if slow:
         lines.append('--- 慢台%d条(能播超5秒) ---' % len(slow))
         lines += slow
@@ -175,31 +260,84 @@ def _run(scope, group_filter=''):
                           note='名单拉不到 状态%s %s：先进豆瓣站或直播让18977起来再测'
                                % (status or '连不上', err))
         return
-    items = _parse_m3u(txt)
-    if group_filter:
-        items = [x for x in items if x[0] == group_filter]
+    all_items = _parse_m3u(txt)
+    if group_filter:                  # 单独点分组卡：明确点名不跳过
+        items = [x for x in all_items if x[0] == group_filter]
+        skipped = 0
+    else:                             # 全部验活跳过港澳台国际
+        items = [x for x in all_items if not _skip_group(x[0])]
+        skipped = len(all_items) - len(items)
     ver = re.search(r'央视频道(\d+)', txt)
     with _lock:
         _state.update(running=True, scope=scope + (group_filter or ''),
-                      total=len(items), done=0, ok=0, bad=[], slow=[],
+                      total=len(items), all_total=len(items) + skipped,
+                      skipped=skipped, done=0, ok=0, bad=[], slow=[],
+                      mg_bad=[], first_bad=0, rescued=0,
+                      retest_total=0, retest_done=0, phase='首测',
                       started=time.time(), finished=0, txt_path='',
                       ver=('央视频道' + ver.group(1)) if ver else '')
+
+    def _fmt(item, why, cost):
+        return '%s %s 源%d %s %.1f秒 %s' % (
+            item[0], item[1], item[3], why, cost, _host_label(item[2]))
+
+    def _record_ok(item, cost):
+        with _lock:
+            _state['ok'] += 1
+            if cost > 5:
+                _state['slow'].append('%s %s 源%d %.1f秒'
+                                       % (item[0], item[1],
+                                          item[3], cost))
+
+    bad_entries = []
     with ThreadPoolExecutor(max_workers=6) as pool:
         for item, (ok, why, cost) in zip(items, pool.map(_test_guarded, items)):
             with _lock:
                 _state['done'] += 1
-                if ok:
-                    _state['ok'] += 1
-                    if cost > 5:
-                        _state['slow'].append('%s %s 源%d %.1f秒'
-                                               % (item[0], item[1],
-                                                  item[3], cost))
-                else:
-                    _state['bad'].append('%s %s 源%d %s %.1f秒'
-                                          % (item[0], item[1], item[3],
-                                             why, cost))
+            if ok:
+                _record_ok(item, cost)
+            elif _is_mg(item[2]):     # 咪咕咕噜坏了不计坏、不复测
+                with _lock:
+                    _state['mg_bad'].append(_fmt(item, why, cost))
+            else:
+                bad_entries.append((item, why, cost))
+                with _lock:
+                    _state['bad'].append(_fmt(item, why, cost))
     with _lock:
-        _state.update(running=False, finished=time.time())
+        _state['first_bad'] = len(bad_entries)
+    # 第二轮只复测502/403：并发2、条间间隔，央视投屏/直签守卫照旧
+    retry_pairs = [(i, e) for i, e in enumerate(bad_entries)
+                   if re.search(r'(清单|变体清单|分片)(502|403)\b', e[1])]
+    retry = [e for i, e in retry_pairs]
+    if retry:
+        with _lock:
+            _state.update(phase='复测', retest_total=len(retry),
+                          retest_done=0)
+        rescued_idx = set()
+
+        def _retest(pair):
+            time.sleep(0.5)           # 条间间隔，别连打同一中转
+            return pair, _test_guarded(pair[1][0])
+
+        from concurrent.futures import as_completed
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futs = [pool.submit(_retest, p) for p in retry_pairs]
+            for fut in as_completed(futs):
+                (idx, entry), (ok, why, cost) = fut.result()
+                with _lock:
+                    _state['retest_done'] += 1
+                    if ok:
+                        _state['rescued'] += 1
+                if ok:
+                    rescued_idx.add(idx)
+                    _record_ok(entry[0], cost)
+        with _lock:
+            _state['bad'] = [_fmt(item, why, cost)
+                             for i, (item, why, cost)
+                             in enumerate(bad_entries)
+                             if i not in rescued_idx]
+    with _lock:
+        _state.update(running=False, phase='', finished=time.time())
     path = _write_txt(_report_text())
     with _lock:
         _state['txt_path'] = path

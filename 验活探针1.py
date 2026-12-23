@@ -2,10 +2,11 @@
 """验活探针1：逐台测调度央卫浙清单+分片，坏台自动生成文本一页汇总。
 用法：进站先点豆瓣站让18977起来，再进本探针点「全部验活」或分组卡，
 等测完重进详情看报告，只截一图。央视投屏/直签串行慢测防风控，
-不自动全测。2026-12-23用户定口径：只测爬虫线，全部验活跳过港澳台
-国际（单独点分组卡照常测），咪咕/play/咕噜/gplay/跳过不测不进
-报告，清单200认FLV/TS直流，国内线只复测502/403（并发2），
-坏台报告带主机名。轮播自签/hplay/照常测。
+不自动全测。2026-12-23用户定口径：合并直播只测爬虫线（含YY采集），
+咪咕/play/咕噜/gplay/轮播自签/hplay/跳过不测不进报告；全部验活
+跳过港澳台国际（单独点分组卡照常测）；央卫浙入口保持原测法。
+清单200认FLV/TS直流，国内线只复测502/403（并发2），
+坏台报告带主机名。
 """
 from __future__ import annotations
 import os, re, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
@@ -27,7 +28,7 @@ _state = {'running': False, 'scope': '', 'total': 0, 'done': 0,
           'ok': 0, 'bad': [], 'slow': [], 'started': 0, 'finished': 0,
           'note': '没测：点全部验活或分组卡开始', 'txt_path': '', 'ver': '',
           'all_total': 0, 'skipped': 0, 'skipped_grp': 0,
-          'skipped_mg': 0, 'first_bad': 0,
+          'skipped_self': 0, 'first_bad': 0,
           'rescued': 0, 'retest_total': 0, 'retest_done': 0, 'phase': ''}
 
 
@@ -117,12 +118,14 @@ def _body_kind(body):
 
 
 def _is_mg(url):
-    """咪咕/play/、咕噜/gplay/现签线：跳过不测。回'咪咕'/'咕噜'/''。"""
+    """合并名单自签线：咪咕/play/咕噜/gplay/轮播自签/hplay/跳过不测。"""
     path = urllib.parse.urlparse(url).path or ''
     if path.startswith('/play/'):
         return '咪咕'
     if path.startswith('/gplay/'):
         return '咕噜'
+    if path.startswith('/hplay/'):
+        return '轮播自签'
     return ''
 
 
@@ -207,19 +210,19 @@ def _report_text():
                         int(time.time() - s['started'])))
     elif s['running']:
         lines.append('验活测中 %s 已测%d/%d 好%d 坏%d '
-                     '跳过%d(港澳台国际%d 咪咕咕噜%d) '
+                     '跳过%d(港澳台国际%d 自签线%d) '
                      '用时%d秒 测完重进本页'
                      % (s['scope'], s['done'], s['total'], s['ok'],
                         len(bad), s['skipped'], s['skipped_grp'],
-                        s['skipped_mg'],
+                        s['skipped_self'],
                         int(time.time() - s['started'])))
     elif s['total'] or s.get('all_total'):
         lines.append('验活完成 %s 共%d条线 实测%d '
-                     '跳过%d(港澳台国际%d 咪咕咕噜%d) 好%d '
+                     '跳过%d(港澳台国际%d 自签线%d) 好%d '
                      '真坏%d(首测坏%d 复测救回%d) 慢%d 用时%d秒 %s'
                      % (s['scope'], s['all_total'] or s['total'],
                         s['total'], s['skipped'], s['skipped_grp'],
-                        s['skipped_mg'], s['ok'], len(bad),
+                        s['skipped_self'], s['ok'], len(bad),
                         s['first_bad'], s['rescued'],
                         len(slow), int(s['finished'] - s['started']),
                         s['ver']))
@@ -268,16 +271,20 @@ def _run(scope, group_filter=''):
     else:                             # 全部验活跳过港澳台国际
         cand = [x for x in all_items if not _skip_group(x[0])]
         skipped_grp = len(all_items) - len(cand)
-    # 只测爬虫线：咪咕/play/咕噜/gplay/跳过不测（/hplay/轮播照测）
-    items = [x for x in cand if not _is_mg(x[2])]
-    skipped_mg = len(cand) - len(items)
-    skipped = skipped_grp + skipped_mg
+    # 合并直播只测爬虫线（含YY采集/yy/）：自签三类跳过；
+    # 央卫浙入口测调度模块线，保持原测法不跳自签
+    if scope == '合并直播':
+        items = [x for x in cand if not _is_mg(x[2])]
+    else:
+        items = cand
+    skipped_self = len(cand) - len(items)
+    skipped = skipped_grp + skipped_self
     ver = re.search(r'央视频道(\d+)', txt)
     with _lock:
         _state.update(running=True, scope=scope + (group_filter or ''),
                       total=len(items), all_total=len(items) + skipped,
                       skipped=skipped, skipped_grp=skipped_grp,
-                      skipped_mg=skipped_mg, done=0, ok=0, bad=[],
+                      skipped_self=skipped_self, done=0, ok=0, bad=[],
                       slow=[], first_bad=0, rescued=0,
                       retest_total=0, retest_done=0, phase='首测',
                       started=time.time(), finished=0, txt_path='',

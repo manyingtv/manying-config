@@ -11,10 +11,10 @@
       "changeable": 1
     },
     {
-      "key": "YanhuoProbe",
-      "name": "🔧验活探针1",
+      "key": "YanhuoProbe2",
+      "name": "🔧验活探针2",
       "type": 3,
-      "api": "./验活探针1.py",
+      "api": "./验活探针2.py",
       "searchable": 0,
       "quickSearch": 0,
       "changeable": 0

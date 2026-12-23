@@ -118,8 +118,12 @@ def _body_kind(body):
 
 
 def _is_mg(url):
-    """合并名单自签线：咪咕/play/咕噜/gplay/轮播自签/hplay/跳过不测。"""
-    path = urllib.parse.urlparse(url).path or ''
+    """合并名单自签线：咪咕/play/咕噜/gplay/轮播自签/hplay/跳过不测。
+    只认本机18977服务的地址，外站爬虫线路径恰好/play/开头的不误跳。"""
+    u = urllib.parse.urlparse(url)
+    if (u.hostname or '') not in ('127.0.0.1', 'localhost'):
+        return ''
+    path = u.path or ''
     if path.startswith('/play/'):
         return '咪咕'
     if path.startswith('/gplay/'):

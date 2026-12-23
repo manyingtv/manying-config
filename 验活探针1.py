@@ -245,17 +245,35 @@ def _report_text():
     return '\n'.join(lines)
 
 
-def _write_txt(text):
-    for d in ('/sdcard/Download', os.path.expanduser('~'),
-              os.getcwd(), tempfile.gettempdir()):
+def _write_txt(text, dirs=None):
+    # 带时间文件名，每次生成新文件不覆盖旧的；几个路径都写，
+    # 写完读回核对第一行，报告里报路径和字节数，分清新旧。
+    name = '验活坏台-%s.txt' % time.strftime('%Y%m%d-%H%M%S')
+    if dirs is None:
+        dirs = ('/sdcard/Download', '/storage/emulated/0/Download',
+                '/storage/emulated/0/Documents',
+                os.path.expanduser('~'), os.getcwd(),
+                tempfile.gettempdir())
+    first = text.splitlines()[0] if text.splitlines() else ''
+    done, seen = [], set()
+    for d in dirs:
         try:
-            p = os.path.join(d, '验活坏台.txt')
+            p = os.path.join(d, name)
+            rp = os.path.realpath(p)
+            if rp in seen:
+                continue
             with open(p, 'w', encoding='utf-8') as f:
                 f.write(text + '\n')
-            return p
+                f.flush()
+                os.fsync(f.fileno())
+            with open(p, 'r', encoding='utf-8') as f:
+                if f.readline().rstrip('\n') != first:
+                    continue
+            seen.add(rp)
+            done.append('%s（%d字节）' % (p, os.path.getsize(p)))
         except Exception:
             continue
-    return ''
+    return '；'.join(done)
 
 
 def _run(scope, group_filter=''):

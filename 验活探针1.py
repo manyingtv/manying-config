@@ -2,9 +2,10 @@
 """验活探针1：逐台测调度央卫浙清单+分片，坏台自动生成文本一页汇总。
 用法：进站先点豆瓣站让18977起来，再进本探针点「全部验活」或分组卡，
 等测完重进详情看报告，只截一图。央视投屏/直签串行慢测防风控，
-不自动全测。2026-12-23用户定口径：全部验活跳过港澳台国际（单独点
-分组卡照常测），咪咕/咕噜线测了不计坏，清单200认FLV/TS直流，
-国内线只复测502/403（并发2），坏台报告带主机名。
+不自动全测。2026-12-23用户定口径：只测爬虫线，全部验活跳过港澳台
+国际（单独点分组卡照常测），咪咕/play/咕噜/gplay/跳过不测不进
+报告，清单200认FLV/TS直流，国内线只复测502/403（并发2），
+坏台报告带主机名。轮播自签/hplay/照常测。
 """
 from __future__ import annotations
 import os, re, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
@@ -25,7 +26,8 @@ _ysp_lock = threading.Lock()          # 央视投屏/直签串行，防连点冷
 _state = {'running': False, 'scope': '', 'total': 0, 'done': 0,
           'ok': 0, 'bad': [], 'slow': [], 'started': 0, 'finished': 0,
           'note': '没测：点全部验活或分组卡开始', 'txt_path': '', 'ver': '',
-          'all_total': 0, 'skipped': 0, 'mg_bad': [], 'first_bad': 0,
+          'all_total': 0, 'skipped': 0, 'skipped_grp': 0,
+          'skipped_mg': 0, 'first_bad': 0,
           'rescued': 0, 'retest_total': 0, 'retest_done': 0, 'phase': ''}
 
 
@@ -115,7 +117,7 @@ def _body_kind(body):
 
 
 def _is_mg(url):
-    """咪咕/play/、咕噜/gplay/现签线：测了不计坏。回'咪咕'/'咕噜'/''。"""
+    """咪咕/play/、咕噜/gplay/现签线：跳过不测。回'咪咕'/'咕噜'/''。"""
     path = urllib.parse.urlparse(url).path or ''
     if path.startswith('/play/'):
         return '咪咕'
@@ -196,7 +198,6 @@ def _report_text():
         s = dict(_state)
         bad = list(s['bad'])
         slow = list(s['slow'])
-        mg_bad = list(s.get('mg_bad') or [])
     lines = []
     if s['running'] and s.get('phase') == '复测':
         lines.append('验活复测中 %s 复测%d/%d 首测坏%d 已救回%d '
@@ -205,18 +206,21 @@ def _report_text():
                         s['first_bad'], s['rescued'],
                         int(time.time() - s['started'])))
     elif s['running']:
-        lines.append('验活测中 %s 已测%d/%d 好%d 坏%d 跳过%d '
-                     '咪咕咕噜坏%d(不计) 用时%d秒 测完重进本页'
+        lines.append('验活测中 %s 已测%d/%d 好%d 坏%d '
+                     '跳过%d(港澳台国际%d 咪咕咕噜%d) '
+                     '用时%d秒 测完重进本页'
                      % (s['scope'], s['done'], s['total'], s['ok'],
-                        len(bad), s['skipped'], len(mg_bad),
+                        len(bad), s['skipped'], s['skipped_grp'],
+                        s['skipped_mg'],
                         int(time.time() - s['started'])))
     elif s['total'] or s.get('all_total'):
-        lines.append('验活完成 %s 共%d条线 实测%d 跳过%d 好%d '
-                     '真坏%d(首测坏%d 复测救回%d) '
-                     '咪咕咕噜坏%d(不计) 慢%d 用时%d秒 %s'
+        lines.append('验活完成 %s 共%d条线 实测%d '
+                     '跳过%d(港澳台国际%d 咪咕咕噜%d) 好%d '
+                     '真坏%d(首测坏%d 复测救回%d) 慢%d 用时%d秒 %s'
                      % (s['scope'], s['all_total'] or s['total'],
-                        s['total'], s['skipped'], s['ok'], len(bad),
-                        s['first_bad'], s['rescued'], len(mg_bad),
+                        s['total'], s['skipped'], s['skipped_grp'],
+                        s['skipped_mg'], s['ok'], len(bad),
+                        s['first_bad'], s['rescued'],
                         len(slow), int(s['finished'] - s['started']),
                         s['ver']))
     else:
@@ -226,9 +230,6 @@ def _report_text():
     if bad:
         lines.append('--- 坏台%d条 ---' % len(bad))
         lines += bad
-    if mg_bad:
-        lines.append('--- 咪咕咕噜坏%d条(不计坏) ---' % len(mg_bad))
-        lines += mg_bad
     if slow:
         lines.append('--- 慢台%d条(能播超5秒) ---' % len(slow))
         lines += slow
@@ -261,18 +262,23 @@ def _run(scope, group_filter=''):
                                % (status or '连不上', err))
         return
     all_items = _parse_m3u(txt)
-    if group_filter:                  # 单独点分组卡：明确点名不跳过
-        items = [x for x in all_items if x[0] == group_filter]
-        skipped = 0
+    if group_filter:                  # 单独点分组卡：明确点名不跳分组
+        cand = [x for x in all_items if x[0] == group_filter]
+        skipped_grp = 0
     else:                             # 全部验活跳过港澳台国际
-        items = [x for x in all_items if not _skip_group(x[0])]
-        skipped = len(all_items) - len(items)
+        cand = [x for x in all_items if not _skip_group(x[0])]
+        skipped_grp = len(all_items) - len(cand)
+    # 只测爬虫线：咪咕/play/咕噜/gplay/跳过不测（/hplay/轮播照测）
+    items = [x for x in cand if not _is_mg(x[2])]
+    skipped_mg = len(cand) - len(items)
+    skipped = skipped_grp + skipped_mg
     ver = re.search(r'央视频道(\d+)', txt)
     with _lock:
         _state.update(running=True, scope=scope + (group_filter or ''),
                       total=len(items), all_total=len(items) + skipped,
-                      skipped=skipped, done=0, ok=0, bad=[], slow=[],
-                      mg_bad=[], first_bad=0, rescued=0,
+                      skipped=skipped, skipped_grp=skipped_grp,
+                      skipped_mg=skipped_mg, done=0, ok=0, bad=[],
+                      slow=[], first_bad=0, rescued=0,
                       retest_total=0, retest_done=0, phase='首测',
                       started=time.time(), finished=0, txt_path='',
                       ver=('央视频道' + ver.group(1)) if ver else '')
@@ -296,9 +302,6 @@ def _run(scope, group_filter=''):
                 _state['done'] += 1
             if ok:
                 _record_ok(item, cost)
-            elif _is_mg(item[2]):     # 咪咕咕噜坏了不计坏、不复测
-                with _lock:
-                    _state['mg_bad'].append(_fmt(item, why, cost))
             else:
                 bad_entries.append((item, why, cost))
                 with _lock:
@@ -375,7 +378,7 @@ def _cards():
              {'vod_id': 'all:ywz', 'vod_name': '全部验活 央卫浙',
               'vod_pic': '', 'vod_remarks': '逐台清单+分片 约几分钟'},
              {'vod_id': 'all:merged', 'vod_name': '全部验活 合并直播',
-              'vod_pic': '', 'vod_remarks': '咪咕咕噜爬虫逐条'}]
+              'vod_pic': '', 'vod_remarks': '只测爬虫线逐条'}]
     for g in _groups():
         cards.append({'vod_id': 'grp:' + g, 'vod_name': '只测 ' + g,
                       'vod_pic': '', 'vod_remarks': '分组验活'})

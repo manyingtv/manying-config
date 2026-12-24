@@ -241,7 +241,7 @@ def _report_text():
         lines.append('--- 坏台%d条 ---' % len(bad))
         lines += bad
     if slow:
-        lines.append('--- 慢台%d条(能播超5秒) ---' % len(slow))
+        lines.append('--- 慢台%d条(能播5-15秒，超15秒算坏线) ---' % len(slow))
         lines += slow
     if s['total'] and not s['running'] and not bad:
         lines.append('全好，没有坏台')
@@ -345,8 +345,12 @@ def _run(scope, group_filter=''):
         for item, (ok, why, cost) in zip(items, pool.map(_test_guarded, items)):
             with _lock:
                 _state['done'] += 1
-            if ok:
-                # 用户2026-12-24令取消超8秒算坏线，能播就是好，慢的进慢台
+            if ok and cost > 15:
+                # 用户2026-12-24定：能播但超15秒算坏线，5-15秒列慢台
+                bad_entries.append((item, '超15秒慢线', cost))
+                with _lock:
+                    _state['bad'].append(_fmt(item, '超15秒慢线', cost))
+            elif ok:
                 _record_ok(item, cost)
             else:
                 bad_entries.append((item, why, cost))

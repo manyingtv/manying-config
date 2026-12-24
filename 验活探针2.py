@@ -221,6 +221,9 @@ def _report_text():
                         s['skipped_self'],
                         int(time.time() - s['started'])))
     elif s['total'] or s.get('all_total'):
+        t = s.get('totals') or [0, 0, 0, 0]
+        lines.append('线路构成 咪咕%d 咕噜%d 轮播自签%d 爬虫%d'
+                     % (t[0], t[1], t[2], t[3]))
         lines.append('验活完成 %s 共%d条线 实测%d '
                      '跳过%d(港澳台国际%d 自签线%d) 好%d '
                      '真坏%d(首测坏%d 复测救回%d) 慢%d 用时%d秒 %s'
@@ -238,7 +241,7 @@ def _report_text():
         lines.append('--- 坏台%d条 ---' % len(bad))
         lines += bad
     if slow:
-        lines.append('--- 慢台%d条(能播5-8秒，超8秒算坏线) ---' % len(slow))
+        lines.append('--- 慢台%d条(能播超5秒) ---' % len(slow))
         lines += slow
     if s['total'] and not s['running'] and not bad:
         lines.append('全好，没有坏台')
@@ -299,6 +302,13 @@ def _run(scope, group_filter=''):
         items = [x for x in cand if not _is_mg(x[2])]
     else:
         items = cand
+    # 每台线路组成：共几条 咪咕/咕噜/轮播自签/爬虫各几条，报告里逐条带上
+    comp = {}
+    for x in all_items:
+        c = comp.setdefault((x[0], x[1]), [0, 0, 0, 0])
+        kind = _is_mg(x[2])
+        c[{'咪咕': 0, '咕噜': 1, '轮播自签': 2}.get(kind, 3)] += 1
+    totals = [sum(c[i] for c in comp.values()) for i in range(4)]
     skipped_self = len(cand) - len(items)
     skipped = skipped_grp + skipped_self
     ver = re.search(r'央视频道(\d+)', txt)
@@ -310,31 +320,33 @@ def _run(scope, group_filter=''):
                       slow=[], first_bad=0, rescued=0,
                       retest_total=0, retest_done=0, phase='首测',
                       started=time.time(), finished=0, txt_path='',
-                      ver=('央视频道' + ver.group(1)) if ver else '')
+                      ver=('央视频道' + ver.group(1)) if ver else '',
+                      comp=comp, totals=totals)
+
+    def _comp_str(item):
+        c = comp.get((item[0], item[1]), [0, 0, 0, 0])
+        return '[共%d条 咪咕%d 咕噜%d 爬虫%d]' % (sum(c), c[0], c[1], c[3])
 
     def _fmt(item, why, cost):
-        return '%s %s 源%d %s %.1f秒 %s' % (
-            item[0], item[1], item[3], why, cost, _host_label(item[2]))
+        return '%s %s 源%d %s %.1f秒 %s %s' % (
+            item[0], item[1], item[3], why, cost, _host_label(item[2]),
+            _comp_str(item))
 
     def _record_ok(item, cost):
         with _lock:
             _state['ok'] += 1
             if cost > 5:
-                _state['slow'].append('%s %s 源%d %.1f秒'
+                _state['slow'].append('%s %s 源%d %.1f秒 %s'
                                        % (item[0], item[1],
-                                          item[3], cost))
+                                          item[3], cost, _comp_str(item)))
 
     bad_entries = []
     with ThreadPoolExecutor(max_workers=6) as pool:
         for item, (ok, why, cost) in zip(items, pool.map(_test_guarded, items)):
             with _lock:
                 _state['done'] += 1
-            if ok and cost > 8:
-                # 用户2026-12-23定：能播但超8秒也算坏线
-                bad_entries.append((item, '超8秒慢线', cost))
-                with _lock:
-                    _state['bad'].append(_fmt(item, '超8秒慢线', cost))
-            elif ok:
+            if ok:
+                # 用户2026-12-24令取消超8秒算坏线，能播就是好，慢的进慢台
                 _record_ok(item, cost)
             else:
                 bad_entries.append((item, why, cost))

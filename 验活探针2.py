@@ -22,6 +22,8 @@ UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36')
 YWZ_URL = 'http://127.0.0.1:18977/ywz.m3u'
 MERGED_URL = 'http://127.0.0.1:18977/merged.m3u'
+SLOW_SEC = 5    # 能播但超这个秒数进慢台
+BAD_SEC = 15    # 能播但超这个秒数算坏线
 _lock = threading.Lock()
 _ysp_lock = threading.Lock()          # 央视投屏/直签串行，防连点冷却
 _state = {'running': False, 'scope': '', 'total': 0, 'done': 0,
@@ -241,7 +243,7 @@ def _report_text():
         lines.append('--- 坏台%d条 ---' % len(bad))
         lines += bad
     if slow:
-        lines.append('--- 慢台%d条(能播5-15秒，超15秒算坏线) ---' % len(slow))
+        lines.append('--- 慢台%d条(能播%d-%d秒，超%d秒算坏线) ---' % (len(slow), SLOW_SEC, BAD_SEC, BAD_SEC))
         lines += slow
     if s['total'] and not s['running'] and not bad:
         lines.append('全好，没有坏台')
@@ -335,7 +337,7 @@ def _run(scope, group_filter=''):
     def _record_ok(item, cost):
         with _lock:
             _state['ok'] += 1
-            if cost > 5:
+            if cost > SLOW_SEC:
                 _state['slow'].append('%s %s %s 源%d %.1f秒'
                                        % (item[0], item[1], _comp_str(item),
                                           item[3], cost))
@@ -345,11 +347,11 @@ def _run(scope, group_filter=''):
         for item, (ok, why, cost) in zip(items, pool.map(_test_guarded, items)):
             with _lock:
                 _state['done'] += 1
-            if ok and cost > 15:
+            if ok and cost > BAD_SEC:
                 # 用户2026-12-24定：能播但超15秒算坏线，5-15秒列慢台
-                bad_entries.append((item, '超15秒慢线', cost))
+                bad_entries.append((item, '超%d秒慢线' % BAD_SEC, cost))
                 with _lock:
-                    _state['bad'].append(_fmt(item, '超15秒慢线', cost))
+                    _state['bad'].append(_fmt(item, '超%d秒慢线' % BAD_SEC, cost))
             elif ok:
                 _record_ok(item, cost)
             else:

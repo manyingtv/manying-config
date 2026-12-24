@@ -328,17 +328,17 @@ def _run(scope, group_filter=''):
         return '[共%d条 咪咕%d 咕噜%d 爬虫%d]' % (sum(c), c[0], c[1], c[3])
 
     def _fmt(item, why, cost):
-        return '%s %s 源%d %s %.1f秒 %s %s' % (
-            item[0], item[1], item[3], why, cost, _host_label(item[2]),
-            _comp_str(item))
+        return '%s %s %s 源%d %s %.1f秒 %s' % (
+            item[0], item[1], _comp_str(item), item[3], why, cost,
+            _host_label(item[2]))
 
     def _record_ok(item, cost):
         with _lock:
             _state['ok'] += 1
             if cost > 5:
-                _state['slow'].append('%s %s 源%d %.1f秒 %s'
-                                       % (item[0], item[1],
-                                          item[3], cost, _comp_str(item)))
+                _state['slow'].append('%s %s %s 源%d %.1f秒'
+                                       % (item[0], item[1], _comp_str(item),
+                                          item[3], cost))
 
     bad_entries = []
     with ThreadPoolExecutor(max_workers=6) as pool:

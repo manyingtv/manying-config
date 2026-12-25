@@ -78,12 +78,12 @@ _lotustvCHANNELS = [
 ]
 
 _tdmCHANNELS = [
-    ('tdm-ctvp', '澳视澳门', '澳门', 'https://live3.tdm.com.mo/ch1/ch1.live/playlist.m3u8'),
-    ('tdm-ptvp', '澳视葡文', '澳门', 'https://live3.tdm.com.mo/ch2/ch2.live/playlist.m3u8'),
-    ('tdm-sports', '澳门体育', '澳门', 'https://live3.tdm.com.mo/ch4/sport_ch4.live/playlist.m3u8'),
-    ('tdm-info', '澳门资讯', '澳门', 'https://live3.tdm.com.mo/ch5/info_ch5.live/playlist.m3u8'),
-    ('tdm-variety', '澳门综艺', '澳门', 'https://live3.tdm.com.mo/ch6/hd_ch6.live/playlist.m3u8'),
-    ('tdm-satellite', '澳门-Macau', '澳门', 'https://live3.tdm.com.mo/ch3/ch3.live/playlist.m3u8'),
+    ('tdm-ctvp', '澳视澳门', '澳门', 'https://live5.tdm.com.mo/ch1/ch1.live/playlist.m3u8'),
+    ('tdm-ptvp', '澳视葡文', '澳门', 'https://live5.tdm.com.mo/ch2/ch2.live/playlist.m3u8'),
+    ('tdm-sports', '澳门体育', '澳门', 'https://live5.tdm.com.mo/ch4/sport_ch4.live/playlist.m3u8'),
+    ('tdm-info', '澳门资讯', '澳门', 'https://live5.tdm.com.mo/ch5/info_ch5.live/playlist.m3u8'),
+    ('tdm-variety', '澳门综艺', '澳门', 'https://live5.tdm.com.mo/ch6/hd_ch6.live/playlist.m3u8'),
+    ('tdm-satellite', '澳门-Macau', '澳门', 'https://live5.tdm.com.mo/ch3/ch3.live/playlist.m3u8'),
 ]
 
 _batch8UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -172,9 +172,13 @@ def _tdmresolve(local_id):
         dst = str(route.get('liveDomain') or '')
         if src and dst and url.startswith(src):
             url = dst + url[len(src):]
-        for key, value in (route.get('domains') or {}).items():
-            if key and value and url.startswith(str(key)):
-                url = str(value) + url[len(str(key)):]
+        # 2026-12-25修：上面先换成本地域名locallive（澳门外403），
+        # 必须再按domains表换到全球域名globallive/live5才播得了，
+        # 所以domains映射连跑两遍，第二遍接上locallive->globallive
+        for _ in range(2):
+            for key, value in (route.get('domains') or {}).items():
+                if key and value and url.startswith(str(key)):
+                    url = str(value) + url[len(str(key)):]
     except Exception:
         url = param  # 路由接口取不到时退回官网写的源地址
     import urllib.parse

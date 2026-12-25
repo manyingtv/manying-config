@@ -5,6 +5,8 @@
 不自动全测。2026-12-23用户定口径：合并直播只测爬虫线（含YY采集），
 咪咕/play/咕噜/gplay/轮播自签/hplay/跳过不测不进报告；全部验活
 跳过港澳台国际（单独点分组卡照常测）；央卫浙入口保持原测法。
+2026-12-25用户令加单独卡「只测 台湾香港国际」：只测合并直播
+台湾/港澳/国际三组爬虫线，电视开VPN时点，其它测法不变。
 清单200认FLV/TS直流，国内线只复测502/403（并发2），
 坏台报告带主机名。
 """
@@ -292,7 +294,10 @@ def _run(scope, group_filter=''):
                                % (status or '连不上', err))
         return
     all_items = _parse_m3u(txt)
-    if group_filter:                  # 单独点分组卡：明确点名不跳分组
+    if group_filter == '港台国际':    # 单独卡：只测台湾/港澳/国际三组
+        cand = [x for x in all_items if _skip_group(x[0])]
+        skipped_grp = 0
+    elif group_filter:                # 单独点分组卡：明确点名不跳分组
         cand = [x for x in all_items if x[0] == group_filter]
         skipped_grp = 0
     else:                             # 全部验活跳过港澳台国际
@@ -430,7 +435,10 @@ def _cards():
              {'vod_id': 'all:ywz', 'vod_name': '全部验活 央卫浙',
               'vod_pic': '', 'vod_remarks': '逐台清单+分片 约几分钟'},
              {'vod_id': 'all:merged', 'vod_name': '全部验活 合并直播',
-              'vod_pic': '', 'vod_remarks': '只测爬虫线逐条'}]
+              'vod_pic': '', 'vod_remarks': '只测爬虫线逐条'},
+             {'vod_id': 'grpmerged:港台国际',
+              'vod_name': '只测 台湾香港国际',
+              'vod_pic': '', 'vod_remarks': '开VPN测港澳台国际线'}]
     for g in _groups():
         cards.append({'vod_id': 'grp:' + g, 'vod_name': '只测 ' + g,
                       'vod_pic': '', 'vod_remarks': '分组验活'})
@@ -459,6 +467,8 @@ class Spider(_BaseSpider):
             _start('央卫浙')
         elif vid == 'all:merged':
             _start('合并直播')
+        elif vid == 'grpmerged:港台国际':
+            _start('合并直播', '港台国际')
         elif vid.startswith('grp:'):
             _start('央卫浙', vid[4:])
         txt = _report_text()

@@ -2,7 +2,7 @@
 """换身份探针1：湖南卫视直签换guid试。2026-12-26用户令单独探针。
 点「测换身份」：现身份取票测清单+分片，换新guid重签再测，
 403自动换身份重试一次。点「播放换身份版」真播新票。
-2026-12-26加回放卡：playbacktime=now-20取票真播（实际延迟约75秒），报告带回放一行。"""
+2026-12-26加回放卡：playbacktime=当前-20秒取票真播（实际慢约75秒），报告带回放一行。"""
 from __future__ import annotations
 import base64, json, os, re, struct, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 try:
@@ -12,8 +12,9 @@ except Exception:
         pass
 HEADERS = {'User-Agent': 'qqlive', 'Referer': 'https://live.cctv.cn/'}
 CID, PID = '2024054803', '600002475'   # 湖南卫视
+BJ_CID, BJ_PID = '2024052703', '600002309'   # 北京卫视
 _lock = threading.Lock()
-_state = {'running': False, 'report': '没测：点「测换身份」开始', 'play_url': '', 'replay_url': ''}
+_state = {'running': False, 'report': '没测：点「测换身份」开始', 'play_url': '', 'replay_url': '', 'bj_replay_url': ''}
 
 _ysp_PLATFORM = 4330403
 _ysp_APP_VERSION = 'V8.22.1035.3031'
@@ -221,7 +222,9 @@ def _cards():
             {'vod_id': 'play', 'vod_name': '播放换身份版', 'vod_pic': '',
              'vod_remarks': '新票真播湖南卫视'},
             {'vod_id': 'replay', 'vod_name': '播放回放版', 'vod_pic': '',
-             'vod_remarks': '回放真播湖南卫视 慢约75秒'},
+             'vod_remarks': '慢约75秒回放真播湖南卫视'},
+            {'vod_id': 'bjreplay', 'vod_name': '播放北京回放版', 'vod_pic': '',
+             'vod_remarks': '慢约75秒回放真播北京卫视'},
             {'vod_id': 'report', 'vod_name': '报告', 'vod_pic': '',
              'vod_remarks': '看结果'}]
 
@@ -250,9 +253,20 @@ class Spider(_BaseSpider):
         return {'list': [{'vod_id': vid, 'vod_name': '湖南卫视换身份',
                           'vod_pic': '', 'vod_remarks': txt.splitlines()[0],
                           'vod_content': txt, 'vod_play_from': '探针',
-                          'vod_play_url': '湖南卫视换身份版$play#湖南卫视回放版$replay'}]}
+                          'vod_play_url': '湖南卫视换身份版$play#湖南卫视回放版$replay#北京卫视回放版$bjreplay'}]}
 
     def playerContent(self, flag, id, vipFlags=None):
+        if id == 'bjreplay':
+            url = _state.get('bj_replay_url') or ''
+            if not url:
+                try:
+                    url = _ysp_pick_playurl(_ysp_play_url(
+                        BJ_CID, BJ_PID, playbacktime=str(int(time.time()) - 20)))
+                    _state['bj_replay_url'] = url
+                except Exception:
+                    url = ''
+            return {'parse': 0, 'format': 'm3u8', 'url': url,
+                    'header': dict(HEADERS)}
         if id == 'replay':
             url = _state.get('replay_url') or ''
             if not url:

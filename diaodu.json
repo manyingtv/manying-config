@@ -20,15 +20,6 @@
       "changeable": 0
     },
     {
-      "key": "IdProbe2",
-      "name": "🔧换身份探针2",
-      "type": 3,
-      "api": "./换身份探针2.py",
-      "searchable": 0,
-      "quickSearch": 0,
-      "changeable": 0
-    },
-    {
       "key": "Gulu",
       "name": "咕噜app",
       "type": 3,

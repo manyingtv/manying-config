@@ -2,7 +2,7 @@
 """换身份探针1：湖南卫视直签换guid试。2026-12-26用户令单独探针。
 点「测换身份」：现身份取票测清单+分片，换新guid重签再测，
 403自动换身份重试一次。点「播放换身份版」真播新票。
-2026-12-26加回放卡：playbacktime=当前-70秒取票真播，报告带回放一行。"""
+2026-12-26加回放卡：playbacktime=now-20取票真播（实际延迟约75秒），报告带回放一行。"""
 from __future__ import annotations
 import base64, json, os, re, struct, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 try:
@@ -196,7 +196,7 @@ def _run():
                 '通' if st1 == 200 else '不通', '通' if st2 == 200 else '不通'))
         if url2:
             _state['play_url'] = url2
-        _str, urlr = _sign_and_test('回放-70秒', lines, playbacktime=str(int(time.time()) - 70))
+        _str, urlr = _sign_and_test('回放now-20', lines, playbacktime=str(int(time.time()) - 20))
         if urlr:
             _state['replay_url'] = urlr
     except Exception as e:
@@ -221,7 +221,7 @@ def _cards():
             {'vod_id': 'play', 'vod_name': '播放换身份版', 'vod_pic': '',
              'vod_remarks': '新票真播湖南卫视'},
             {'vod_id': 'replay', 'vod_name': '播放回放版', 'vod_pic': '',
-             'vod_remarks': '慢70秒回放真播湖南卫视'},
+             'vod_remarks': '回放真播湖南卫视 慢约75秒'},
             {'vod_id': 'report', 'vod_name': '报告', 'vod_pic': '',
              'vod_remarks': '看结果'}]
 
@@ -258,7 +258,7 @@ class Spider(_BaseSpider):
             if not url:
                 try:
                     url = _ysp_pick_playurl(_ysp_play_url(
-                        CID, PID, playbacktime=str(int(time.time()) - 70)))
+                        CID, PID, playbacktime=str(int(time.time()) - 20)))
                     _state['replay_url'] = url
                 except Exception:
                     url = ''

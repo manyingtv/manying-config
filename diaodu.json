@@ -20,6 +20,15 @@
       "changeable": 0
     },
     {
+      "key": "ReplayProbe1",
+      "name": "🔧回放探针1",
+      "type": 3,
+      "api": "./回放探针1.py",
+      "searchable": 0,
+      "quickSearch": 0,
+      "changeable": 0
+    },
+    {
       "key": "Gulu",
       "name": "咕噜app",
       "type": 3,

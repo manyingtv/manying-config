@@ -21,9 +21,9 @@
     },
     {
       "key": "ReplayProbe1",
-      "name": "🔧回放探针5",
+      "name": "🔧回放探针6",
       "type": 3,
-      "api": "./回放探针5.py",
+      "api": "./回放探针6.py",
       "searchable": 0,
       "quickSearch": 0,
       "changeable": 0

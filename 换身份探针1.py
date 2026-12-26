@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """换身份探针1：湖南卫视直签换guid试。2026-12-26用户令单独探针。
 点「测换身份」：现身份取票测清单+分片，换新guid重签再测，
-403自动换身份重试一次。点「播放换身份版」真播新票。报告一页。"""
+403自动换身份重试一次。点「播放换身份版」真播新票。
+2026-12-26加回放卡：playbacktime=当前-70秒取票真播，报告带回放一行。"""
 from __future__ import annotations
 import base64, json, os, re, struct, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 try:
@@ -12,7 +13,7 @@ except Exception:
 HEADERS = {'User-Agent': 'qqlive', 'Referer': 'https://live.cctv.cn/'}
 CID, PID = '2024054803', '600002475'   # 湖南卫视
 _lock = threading.Lock()
-_state = {'running': False, 'report': '没测：点「测换身份」开始', 'play_url': ''}
+_state = {'running': False, 'report': '没测：点「测换身份」开始', 'play_url': '', 'replay_url': ''}
 
 _ysp_PLATFORM = 4330403
 _ysp_APP_VERSION = 'V8.22.1035.3031'
@@ -81,7 +82,7 @@ def _ysp_ckey(channel_id):
     b64 = base64.b64encode(bytes(enc)).decode().replace('+', '_').replace('/', '-').rstrip('=')
     return '--01' + b64, guid, ts, str(uuid.uuid4()).upper() + '_' + str(_ysp_PLATFORM)
 
-def _ysp_play_url(channel_id, live_pid, defn='fhd'):
+def _ysp_play_url(channel_id, live_pid, defn='fhd', playbacktime='0'):
     ck, guid, ts, flow = _ysp_ckey(channel_id)
     q = {
         'atime':'120','livepid':live_pid,'cnlid':channel_id,'appVer':_ysp_APP_VERSION,
@@ -92,7 +93,7 @@ def _ysp_play_url(channel_id, live_pid, defn='fhd'):
         'spacode':'23','spaudio':'1','spdemuxer':'6','spdrm':'2','spdynamicrange':'1',
         'spflv':'1','spflvaudio':'1','sphdrfps':'60','sphttps':'1','spvcode':_ysp_H264,
         'spvideo':'4','stream':'1','system':'1','sysver':'ios18.2.1','uhd_flag':'0',
-        'cKey':ck,'guid':guid,'fntick':str(ts),'flowid':flow,'playbacktime':'0',
+        'cKey':ck,'guid':guid,'fntick':str(ts),'flowid':flow,'playbacktime':str(playbacktime),
     }
     url = 'https://bkliveinfo.ysp.cctv.cn/?' + urllib.parse.urlencode(q)
     req = urllib.request.Request(url, headers={'User-Agent':'qqlive','Accept':'application/json'})
@@ -163,10 +164,10 @@ def _test_url(url):
     return st2, '清单200 分片%s %.1fs' % (err2 or st2, dt2)
 
 
-def _sign_and_test(label, lines):
+def _sign_and_test(label, lines, playbacktime='0'):
     t0 = time.time()
     try:
-        data = _ysp_play_url(CID, PID)
+        data = _ysp_play_url(CID, PID, playbacktime=playbacktime)
     except Exception as e:
         lines.append('%s 取票失败 %s %.1fs' % (label, type(e).__name__, time.time() - t0))
         return 0, ''
@@ -195,6 +196,9 @@ def _run():
                 '通' if st1 == 200 else '不通', '通' if st2 == 200 else '不通'))
         if url2:
             _state['play_url'] = url2
+        _str, urlr = _sign_and_test('回放-70秒', lines, playbacktime=str(int(time.time()) - 70))
+        if urlr:
+            _state['replay_url'] = urlr
     except Exception as e:
         lines.append('探针异常 %s: %s' % (type(e).__name__, e))
     with _lock:
@@ -216,6 +220,8 @@ def _cards():
              'vod_remarks': '湖南卫视现身份/换guid/403重试'},
             {'vod_id': 'play', 'vod_name': '播放换身份版', 'vod_pic': '',
              'vod_remarks': '新票真播湖南卫视'},
+            {'vod_id': 'replay', 'vod_name': '播放回放版', 'vod_pic': '',
+             'vod_remarks': '慢70秒回放真播湖南卫视'},
             {'vod_id': 'report', 'vod_name': '报告', 'vod_pic': '',
              'vod_remarks': '看结果'}]
 
@@ -244,9 +250,20 @@ class Spider(_BaseSpider):
         return {'list': [{'vod_id': vid, 'vod_name': '湖南卫视换身份',
                           'vod_pic': '', 'vod_remarks': txt.splitlines()[0],
                           'vod_content': txt, 'vod_play_from': '探针',
-                          'vod_play_url': '湖南卫视换身份版$play'}]}
+                          'vod_play_url': '湖南卫视换身份版$play#湖南卫视回放版$replay'}]}
 
     def playerContent(self, flag, id, vipFlags=None):
+        if id == 'replay':
+            url = _state.get('replay_url') or ''
+            if not url:
+                try:
+                    url = _ysp_pick_playurl(_ysp_play_url(
+                        CID, PID, playbacktime=str(int(time.time()) - 70)))
+                    _state['replay_url'] = url
+                except Exception:
+                    url = ''
+            return {'parse': 0, 'format': 'm3u8', 'url': url,
+                    'header': dict(HEADERS)}
         url = _state.get('play_url') or ''
         if not url:
             try:

@@ -74,7 +74,7 @@ import re as _qtv_re
 import urllib.request as _qtv_urlreq
 
 _nmtvCHANNELS = [
-    ('satellite', '内蒙古卫视', '内蒙古', (3621481, '内蒙古卫视', 'http://play1-qk.nmtv.cn/live/1769652018126032.m3u8')),
+    ('satellite', '内蒙古卫视', '内蒙古', (3845522, '内蒙古卫视', 'http://play1-qk.nmtv.cn/live/1769652018126032.m3u8')),
     ('mongolian-satellite', '内蒙古蒙古语卫视', '内蒙古', (2315, '内蒙古蒙古语卫视', '')),
     ('news', '内蒙古新闻综合', '内蒙古', (2316, '新闻综合', '')),
     ('economy', '内蒙古经济生活', '内蒙古', (2317, '经济生活', '')),

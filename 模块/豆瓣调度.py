@@ -676,7 +676,7 @@ def _merged_fetch_crawler():
                 name = line.rsplit(",", 1)[-1].strip()
             elif line.startswith("http") and name:
                 # 跳过爬虫名单顶部总台数占位行，不重复计台
-                if not re.fullmatch(r"全部\d+台", name):
+                if not re.fullmatch(r"频道数 \d+台", name):
                     entries.append((group, name, logo, line))
                 name, logo = "", ""
         return entries

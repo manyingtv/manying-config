@@ -326,7 +326,7 @@
       "key": "AutoFreeOK",
       "name": "🐍FreeOK[py]",
       "type": 3,
-      "api": "https://raw.githubusercontent.com/EasyXC/EasyTVbox/main/py/FreeOK.py",
+      "api": "https://fastly.jsdelivr.net/gh/EasyXC/EasyTVbox@main/py/FreeOK.py",
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
@@ -335,7 +335,7 @@
       "key": "AutoXinying",
       "name": "🐍新映[py]",
       "type": 3,
-      "api": "https://gh-proxy.org/https://raw.githubusercontent.com/EasyXC/EasyTVbox/main/py/%E6%96%B0%E5%BD%B1%E8%A7%86.py",
+      "api": "https://fastly.jsdelivr.net/gh/EasyXC/EasyTVbox@main/py/%E6%96%B0%E5%BD%B1%E8%A7%86.py",
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
@@ -344,7 +344,7 @@
       "key": "AutoZiyoutong",
       "name": "🐍自由通[py]",
       "type": 3,
-      "api": "https://gh-proxy.org/https://raw.githubusercontent.com/EasyXC/EasyTVbox/main/py/FreeOK.py",
+      "api": "https://fastly.jsdelivr.net/gh/EasyXC/EasyTVbox@main/py/FreeOK.py",
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1

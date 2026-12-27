@@ -670,7 +670,7 @@ def _merged_fetch_crawler():
             line = line.strip()
             if line.startswith("#EXTINF"):
                 m = re.search(r'group-title="([^"]*)"', line)
-                group = re.sub(r"（\d+台）$", "", m.group(1)) if m else ""  # 剥分组台数再匹配
+                group = m.group(1) if m else ""
                 m = re.search(r'tvg-logo="([^"]*)"', line)
                 logo = m.group(1) if m else ""
                 name = line.rsplit(",", 1)[-1].strip()
@@ -1152,8 +1152,8 @@ def _merged_m3u_text(host):
             urls.extend(yy_urls)
             urls.extend(normal_urls)
             for url in urls:
-                lines.append('#EXTINF:-1 group-title="%s（%d台）",%s'
-                             % (group, len(group_channels), ch["name"]))
+                lines.append('#EXTINF:-1 group-title="%s",%s'
+                             % (group, ch["name"]))
                 lines.append(url)
     return "\n".join(lines) + "\n"
 

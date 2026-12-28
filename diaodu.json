@@ -341,6 +341,15 @@
    "filterable": 1
   },
   {
+   "key": "auto_漫闪",
+   "name": "🐍漫闪[py]",
+   "type": 3,
+   "api": "https://mpimg.cn/down.php/37a8852cebefc099a91b65fcccb5a375.py",
+   "searchable": 1,
+   "quickSearch": 1,
+   "filterable": 1
+  },
+  {
    "key": "auto_河豚",
    "name": "🐍河豚[py]",
    "type": 3,

@@ -1157,15 +1157,6 @@ def _merged_m3u_text(host):
                 lines.append('#EXTINF:-1 group-title="%s",%s'
                              % (group, ch["name"]))
                 lines.append(url)
-    # 频道数置顶行（2026-12-27 用户令，与爬虫名单同式样）：
-    # X=合并后实台去重数（咪咕+咕噜+爬虫按归一台名计），
-    # 占位频道地址用合并名单第一条真线，点开不报错；
-    # 爬虫名单自己的占位行在拉取解析时已跳过，不重复计。
-    first_url = next((l for l in lines if l.startswith("http")), "")
-    if first_url and all_channels:
-        label = "频道数 %d台" % len(all_channels)
-        lines[2:2] = ['#EXTINF:-1 group-title="%s",%s' % (label, label),
-                      first_url]
     return "\n".join(lines) + "\n"
 
 

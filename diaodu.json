@@ -357,6 +357,54 @@
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1
+  },
+  {
+   "key": "auto_文才影视",
+   "name": "🐍文才影视[py]",
+   "type": 3,
+   "api": "https://clun.top/py/文才影视.py",
+   "ext": {
+    "site": "https://m.hkybqufgh.com,https://m.sizhengxt.com,https://m.9zhoukj.com,https://m.sizhengxt.com,https://m.jiabaide.cn"
+   },
+   "searchable": 1,
+   "quickSearch": 1,
+   "filterable": 1
+  },
+  {
+   "key": "auto_山有木兮",
+   "name": "🐍山有木兮[py]",
+   "type": 3,
+   "api": "https://fastlink.cokey.xyz/f/p6rZcj/%E5%B1%B1%E6%9C%89%E6%9C%A8%E5%85%AE.py",
+   "searchable": 1,
+   "quickSearch": 1,
+   "filterable": 1
+  },
+  {
+   "key": "auto_青麦",
+   "name": "🐍青麦[py]",
+   "type": 3,
+   "api": "https://mpimg.cn/down.php/ae21421b9e2ae3f513f4518db5ca030c.py",
+   "searchable": 1,
+   "quickSearch": 1,
+   "filterable": 1
+  },
+  {
+   "key": "auto_小鹿",
+   "name": "🐍小鹿[py]",
+   "type": 3,
+   "api": "https://mpimg.cn/down.php/2c4900efe3f58cf239fdbbf28f787f59.py",
+   "searchable": 1,
+   "quickSearch": 1,
+   "filterable": 1
+  },
+  {
+   "key": "auto_全看影院",
+   "name": "🐍全看影院[py]",
+   "type": 3,
+   "api": "https://mpimg.cn/down.php/dd661a252935cd30df6aa185e23d4488.py",
+   "searchable": 1,
+   "quickSearch": 1,
+   "filterable": 1
   }
  ],
  "lives": [

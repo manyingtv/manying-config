@@ -387,16 +387,6 @@
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1
-  },
-  {
-   "name": "🚀┃瓜子┃秒播",
-   "key": "Guazi",
-   "type": 3,
-   "api": "csp_GuaziAmns",
-   "searchable": 1,
-   "quickSearch": 1,
-   "changeable": 1,
-   "ext": "Guazi"
   }
  ],
  "lives": [

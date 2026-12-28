@@ -386,15 +386,6 @@
    "filterable": 1
   },
   {
-   "key": "auto_yb",
-   "name": "🐍yb[py]",
-   "type": 3,
-   "api": "https://fastly.jsdelivr.net/gh/IY-CPU/IY@main/lib/yb.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
    "key": "auto_追剧",
    "name": "🐍追剧[py]",
    "type": 3,
@@ -426,15 +417,6 @@
    "name": "🐍移动[py]",
    "type": 3,
    "api": "https://meow.668yun.top/api/s/OWI0MAGzodWnJqBlFEC9C1nJ2g1MmOr9/移动4k.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_界影",
-   "name": "🐍界影[py]",
-   "type": 3,
-   "api": "https://mpimg.cn/down.php/4440a9a56b6d222647a856452eefb21a.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1

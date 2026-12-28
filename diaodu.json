@@ -449,15 +449,6 @@
    "filterable": 1
   },
   {
-   "key": "auto_界影视",
-   "name": "🐍界影视[py]",
-   "type": 3,
-   "api": "https://clun.top/py/jieyingshi.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
    "key": "auto_漫闪",
    "name": "🐍漫闪[py]",
    "type": 3,

@@ -323,87 +323,6 @@
    "type": 1
   },
   {
-   "key": "AutoFreeOK",
-   "name": "🐍FreeOK[py]",
-   "type": 3,
-   "api": "https://fastly.jsdelivr.net/gh/EasyXC/EasyTVbox@main/py/FreeOK.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "changeable": 1
-  },
-  {
-   "key": "AutoXinying",
-   "name": "🐍新映[py]",
-   "type": 3,
-   "api": "https://fastly.jsdelivr.net/gh/EasyXC/EasyTVbox@main/py/%E6%96%B0%E5%BD%B1%E8%A7%86.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "changeable": 1
-  },
-  {
-   "key": "AutoZiyoutong",
-   "name": "🐍自由通[py]",
-   "type": 3,
-   "api": "https://fastly.jsdelivr.net/gh/EasyXC/EasyTVbox@main/py/FreeOK.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "changeable": 1
-  },
-  {
-   "key": "auto_8j",
-   "name": "🐍8j[py]",
-   "type": 3,
-   "api": "https://fastly.jsdelivr.net/gh/IY-CPU/IY@main/lib/8j.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_8j1",
-   "name": "🐍8j1[py]",
-   "type": 3,
-   "api": "https://fastly.jsdelivr.net/gh/IY-CPU/IY@main/lib/8j1.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_dy",
-   "name": "🐍dy[py]",
-   "type": 3,
-   "api": "https://fastly.jsdelivr.net/gh/IY-CPU/IY@main/lib/dy.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_qmdj",
-   "name": "🐍qmdj[py]",
-   "type": 3,
-   "api": "https://fastly.jsdelivr.net/gh/IY-CPU/IY@main/lib/qmdj.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_追剧",
-   "name": "🐍追剧[py]",
-   "type": 3,
-   "api": "https://fastly.jsdelivr.net/gh/IY-CPU/IY@main/lib/%E8%BF%BD%E5%89%A7.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_山楂影视",
-   "name": "🐍山楂影视[py]",
-   "type": 3,
-   "api": "https://clun.top/py/shanzha.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
    "key": "auto_西瓜",
    "name": "🐍西瓜[py]",
    "type": 3,
@@ -413,91 +332,10 @@
    "filterable": 1
   },
   {
-   "key": "auto_移动",
-   "name": "🐍移动[py]",
-   "type": 3,
-   "api": "https://meow.668yun.top/api/s/OWI0MAGzodWnJqBlFEC9C1nJ2g1MmOr9/移动4k.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_边缘",
-   "name": "🐍边缘[py]",
-   "type": 3,
-   "api": "https://jiekou.netlify.app/py/边缘影视.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_剧踪",
-   "name": "🐍剧踪[py]",
-   "type": 3,
-   "api": "https://clun.top/py/juzong.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_布布追剧",
-   "name": "🐍布布追剧[py]",
-   "type": 3,
-   "api": "https://clun.top/py/bubuzhuiju.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_漫闪",
-   "name": "🐍漫闪[py]",
-   "type": 3,
-   "api": "https://mpimg.cn/down.php/37a8852cebefc099a91b65fcccb5a375.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_耐看",
-   "name": "🐍耐看┃[py]",
-   "type": 3,
-   "api": "https://mpimg.cn/down.php/64822fa89d2b95024b3d621b379dc166.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
    "key": "auto_河豚",
    "name": "🐍河豚[py]",
    "type": 3,
    "api": "https://clun.top/py/pufferfish.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_爱影视",
-   "name": "🐍爱影视[py]",
-   "type": 3,
-   "api": "https://mpimg.cn/down.php/efe726ad69c79898714773fc6ab499af.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_盘库",
-   "name": "🐍盘库[py]",
-   "type": 3,
-   "api": "https://mpimg.cn/down.php/42c2170121ea4d0ce07e0d3dfc4d09d6.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_豆花影视",
-   "name": "🐍豆花影视[py]",
-   "type": 3,
-   "api": "https://fastly.jsdelivr.net/gh/EasyXC/EasyTVbox@main/py/%E8%B1%86%E8%8A%B1%E5%BD%B1%E8%A7%86.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1

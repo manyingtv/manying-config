@@ -483,8 +483,8 @@ def _GlProtocol(timeout=60):
 
 
 
-_GL_CRAWLER_URLS = ("https://manyingtv.github.io/coa4zc/list-zue2nj.m3u",
-                    "https://raw.githubusercontent.com/manyingtv/coa4zc/main/list-zue2nj.m3u")
+_GL_CRAWLER_URLS = ("https://manyingtv.github.io/q8m3x7a/z4k9p2.m3u",
+                    "https://raw.githubusercontent.com/manyingtv/q8m3x7a/main/z4k9p2.m3u")
 _GL_CRAWLER_TTL = 3600
 _GL_GULU_TTL = 21600
 _merged_lock = _mg_threading.Lock()

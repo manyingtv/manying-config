@@ -458,15 +458,6 @@
    "filterable": 1
   },
   {
-   "key": "auto_九合一版py",
-   "name": "🐍九合一版.py[py]",
-   "type": 3,
-   "api": "http://150.158.52.248/tgyg/py/九合一版.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
    "key": "auto_边缘",
    "name": "🐍边缘[py]",
    "type": 3,
@@ -489,15 +480,6 @@
    "name": "🐍布布追剧[py]",
    "type": 3,
    "api": "https://clun.top/py/bubuzhuiju.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_影视天堂",
-   "name": "🐍影视天堂[py]",
-   "type": 3,
-   "api": "https://clun.top/py/ysttv.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1
@@ -561,6 +543,15 @@
    "name": "🐍盘库[py]",
    "type": 3,
    "api": "https://mpimg.cn/down.php/42c2170121ea4d0ce07e0d3dfc4d09d6.py",
+   "searchable": 1,
+   "quickSearch": 1,
+   "filterable": 1
+  },
+  {
+   "key": "auto_豆花影视",
+   "name": "🐍豆花影视[py]",
+   "type": 3,
+   "api": "https://fastly.jsdelivr.net/gh/EasyXC/EasyTVbox@main/py/%E8%B1%86%E8%8A%B1%E5%BD%B1%E8%A7%86.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1

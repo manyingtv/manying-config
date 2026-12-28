@@ -380,24 +380,6 @@
    "filterable": 1
   },
   {
-   "key": "auto_青麦",
-   "name": "🐍青麦[py]",
-   "type": 3,
-   "api": "https://mpimg.cn/down.php/ae21421b9e2ae3f513f4518db5ca030c.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_小鹿",
-   "name": "🐍小鹿[py]",
-   "type": 3,
-   "api": "https://mpimg.cn/down.php/2c4900efe3f58cf239fdbbf28f787f59.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
    "key": "auto_全看影院",
    "name": "🐍全看影院[py]",
    "type": 3,

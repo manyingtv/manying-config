@@ -350,24 +350,6 @@
    "changeable": 1
   },
   {
-   "key": "AutoZhuazi",
-   "name": "🐍爪子秒播[py]",
-   "type": 3,
-   "api": "https://7337.kstore.vip/xw/py/爪子.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "changeable": 1
-  },
-  {
-   "key": "AutoMiaokan",
-   "name": "🐍秒看APP[py]",
-   "type": 3,
-   "api": "https://pan.szfx.top/down.php/82192de86986cf1d3146ecdcf3b6dc7d.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "changeable": 1
-  },
-  {
    "key": "auto_8j",
    "name": "🐍8j[py]",
    "type": 3,

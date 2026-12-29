@@ -389,15 +389,6 @@
    "filterable": 1
   },
   {
-   "key": "auto_人人剧场",
-   "name": "🐍人人剧场1[py]",
-   "type": 3,
-   "api": "./py/人人剧场.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
    "key": "auto_CLIFF",
    "name": "🐍CLIFF4[py]",
    "type": 3,

@@ -1083,7 +1083,7 @@ def _whi(query_str, body, khronos, device_id, counter=1, rnd12=None):
 # 传输与设备注册
 # --------------------------------------------------------------------------
 
-_DEVICE = {'device_id': '', 'iid': ''}
+_DEVICE = {'device_id': '', 'iid': '', 'cdid': ''}
 _DEVICE_LOCK = threading.Lock()
 _COUNTER = {'device': None, 'n': 0}
 _CACHE = {}
@@ -1195,6 +1195,7 @@ def _register_device():
         raise RuntimeError('device register failed: HTTP %s' % status)
     _DEVICE['device_id'] = str(did)
     _DEVICE['iid'] = str(iid)
+    _DEVICE['cdid'] = cdid
     return _DEVICE
 
 
@@ -1265,27 +1266,682 @@ def _jhi(body, endpoint, extra):
     raise RuntimeError('player sign failed')
 
 
+# -*- coding: utf-8 -*-
+"""
+红果新版 Medusa 签名（x-khronos / x-helios / x-medusa 三头）的纯 Python 移植。
+
+来源：sunnysky123/hongguo-web（MIT）server/src/core/medusa-v5.js，
+行为与 JS 版逐项一致：
+  - 只发三个签名头（body 非空时另带 x-ss-stub，与 JS 一致）；
+  - query 的 SM3、body 的 MD5 与秒级时间戳共同决定 hash 分支，只有低 4 位
+    等于 12 的分支会被服务端接受，否则在 0..1023 内抖动 _rticket 重签；
+  - Medusa 明文是一段 protobuf（设备段 + 环境段齐全）；
+  - SM3 为纯 Python 实现，不依赖 hashlib 的 sm3（电视 Python 可能没有）；
+  - 只用标准库，兼容 Python 3.8+。
+
+接口：
+    sign(base_url, values, body, now_ms=None) -> (url, headers)
+      base_url: 不含 query 的 HTTPS 接口地址
+      values:   query 参数 dict（字符串值，不含 _rticket，内部追加并抖动；
+                含 ts 时会被改写为当前秒级时间戳，与 JS 一致）
+      body:     实际发送的请求体 bytes，GET 传 None（须与最终发送内容一致）
+      now_ms:   毫秒时间戳，缺省取当前时间
+    返回的 url 必须原样用于发请求（签名对 query 字节级敏感）。
+"""
+
+import base64
+import hashlib
+import os
+import re
+import secrets
+import struct
+import time
+from urllib.parse import urlsplit
+
+__all__ = ['sign', 'branch', 'hash_f13', 'helios', 'encode', 'DEVICE_TOKEN']
+
+_mv5_M32 = 0xFFFFFFFF
+_mv5_M64 = 0xFFFFFFFFFFFFFFFF
+
+# ==================== 常量（与 JS 版一致） ====================
+
+# 进程级随机量：同一进程内保持不变，充当设备令牌的一部分。
+_PROCESS_NONCE = base64.urlsafe_b64encode(os.urandom(18)).decode('ascii').rstrip('=')
+# 设备令牌：'A' + 进程随机量，同时写入设备段与消息段。
+DEVICE_TOKEN = 'A' + _PROCESS_NONCE
+# 进程启动时刻（毫秒），写入设备段的多个时间字段。
+_PROCESS_STARTED = int(time.time() * 1000)
+
+_MAGIC = bytes.fromhex('2d4b4fca49750d433fb5ae2c226dcc56')
+_SIGN_KEY = bytes.fromhex(
+    'b23c2a470a20d105dc3f8c4438f8272ed46d6c89ffdcdedd5108698d26e9489d')
+# 注：JS 原文 SBOX hex 串总长 2049（奇数），Node Buffer.from(hex) 丢弃末位，
+# 此处为丢弃后的 1024 字节（已与 Node 运行时逐字节核对一致）。
+_mv5_SBOX = bytes.fromhex(
+    '53290fe9e51f316f90f74a7e034d367784ab49237cd0135cdc632c322fd3be0e2624a417ecd9151a7ff64f60730a87f9'
+    '445ec6ada2f865d22b696c4188f24c0df37b75510b939f6bc2fe6883e68bc8c722181ba0bdb08c9871b50c9a16b46eea'
+    '8eed20ba4b8a14e0fcf1468dbbef05a93e5a9d7dcf06898635c1fd99f5de287a80c594daaab19b6279fbd75070cb52eb'
+    '2555c456e39e7839853874e2f0013ac0b64742d8ca10e4b79c955de8b843ce4ed464a6a72ed508091c92e7b3eedd1e1d'
+    'd12afac321618fa3d65f9167c982f43d66a53c6a1997585b346dbf9672ff37cdbc073b2dae11453304df00815476b2a1'
+    '3fccdb30b957a8acafe127400248591238922563e36406d37a24100b7902a028044e218453c2a399199c9d13dc40c55b'
+    'a67e502273850ebdc1a2e2188b8f2d9e3cb909b8c46a2a9f4a6dd93007eafa65b7b3a881aa908cc74f0ad76bbbb58617'
+    'c37012ca05a469fd44e62eecf1e4272ce860c0ae5eadf99b20d8f0234174006f3f110d7657d01645d4eff8f71471cbfe'
+    '1cb2f52648727bf3c9de55153e031b4d61757db63dbf7782eeafe9018a8891362fb14759ac32bab03b349aeb5a377c51'
+    '56be4c8dfbe13a684bda39cf836697c894545fe0f2491acea9fc6252f4ff1e0fe72bd2df6e67a7f635e5bcc6d1a5dd95'
+    '1d89960887a18eb40c785cdb1f80ed42299333ab98cdd67f316cd54346585dccd759fb722789b08807cc0fda293f7e5e'
+    '1819bb0353517020b31d3d00374952bea2c421e862040a9ec892a05b266b7a0d0cc316f483b81af39715657ffe32ad8d'
+    'e0c13077646035236ee5363e5f900e9a7cf850a81cd9960b6df73317226f99eaa6fff15cec34acb98246639b918ab285'
+    '1466a7cdfc4ad1b52c2ae95a58d3734e47ddd5b7560193f644ef9c408b7dee39b4d6aabf4de761e3252d4c7ba3843187'
+    '745d55e6a5db05d42b45caed43c0c5d0b64bfa9d94a4a9d8f2f0e1a108dcfd288fd2bc1fc7bd675412138169cb092498'
+    '75ba3b68cfb11180afae104fc9789571c6dfce02413886796ae21e3c488cc21b9f423a066c2eabf98e2fdeeb5776e4f5'
+    'd09a515ba58cbbab3e37b09fd4f6d9244df80512e84cd7956be301cf64f1429d58577cc241f3a2c655144f81aaf95a4e'
+    '108da894b38970561ae9002619fbbac91fa922ed202bfc62cb08e0de2a7f3631435f8b47c8a3c563b4db4071ce74c46d'
+    'a6fa696a9e282d1e825d663b93bfd56c48dce1884bb10fccea063929f746443fd830a4232e53da21a1f2d1bdfebc3a02'
+    'c10a1b8ad31d04fd616590d272ac737e98eb33af60528716bee78ec0ee8699031177277d9cff32542c67caf5f4459168'
+    '1335ae0e178f3409a7803db83892dde5b9b7f0c750e24aef077badd678a09b850b84ec1597e4963cb5e675df1c0d6fb6'
+    '18496ecd76c35c798325590c2fb27a5e')
+_HASH_TABLE = [
+    0xebb64faf, 0x7aadcc2, 0xcf3187bf, 0xe01138ff, 0x6d0bfcff, 0x5a30a3be,
+    0xb41ad638, 0x34180eb8, 0xf233eb6f, 0xb1a584cc, 0xccc30dc7, 0x47d1db51,
+    0xd55653de, 0x70a84fa1, 0x57473c12, 0xf76f0288, 0x2c077f0a, 0xda0dcad0,
+    0xfbb86f6c, 0xfdc4cf00, 0x688a020d, 0xe676c6a6, 0x8cd6338b, 0x1a3c8d0e,
+    0xcce8b06b, 0x6ad0ed0b, 0xa0522717, 0xdc71ac83, 0x2285db71, 0xd5b4dda6,
+    0x736f8650, 0x6560306c, 0x617ce2a6, 0xe423417e, 0xa40e143, 0x544e4032,
+    0x88dffb2a, 0x716c1ae0, 0x4c467a88, 0x5b23bb3, 0xe1d0b866, 0xbaa3dcb8,
+    0xae3374d3, 0xc3381a50, 0x1702f75b, 0xfe6da368, 0xf0b4cf48, 0x4e0ffbb8,
+    0x72aad10d, 0x26c53a3d, 0xf2bce0f6, 0xb4557581, 0x4a257fdd, 0x8c3182a2,
+    0xab0b3b86, 0x3d5dfb14, 0x4f103634, 0xd37b52d7, 0x444eff16, 0xeb0a33d1,
+    0x6ca86f6e, 0x284ba7, 0x8387cfa, 0x5fb37586,
+]
+
+
+# ==================== 随机（单独成函数，便于对照测试时固定） ====================
+
+def _random32():
+    return struct.unpack('<I', os.urandom(4))[0]
+
+
+def _randbelow(n):
+    return secrets.randbelow(n)
+
+
+# ==================== 位运算与编码工具 ====================
+
+def _md5(value):
+    return hashlib.md5(value).digest()
+
+
+def _mv5_rol32(value, count):
+    count &= 31
+    value &= _mv5_M32
+    if count == 0:
+        return value
+    return ((value << count) | (value >> (32 - count))) & _mv5_M32
+
+
+def _mv5_ror32(value, count):
+    return _mv5_rol32(value, -count)
+
+
+def _mv5_ror64(value, count):
+    count &= 63
+    value &= _mv5_M64
+    if count == 0:
+        return value
+    return ((value >> count) | (value << (64 - count))) & _mv5_M64
+
+
+def _le32(value):
+    return struct.pack('<I', value & _mv5_M32)
+
+
+def _xor(a, b):
+    return bytes(x ^ y for x, y in zip(a, b))
+
+
+def _mv5_varint(value):
+    """protobuf varint（无符号）。"""
+    n = int(value)
+    out = bytearray()
+    while n > 127:
+        out.append((n & 127) | 128)
+        n >>= 7
+    out.append(n)
+    return bytes(out)
+
+
+def _proto(fields):
+    """
+    编码一段 protobuf。
+    字段为 (tag, value[, type])；type 省略时按 bytes/string 写入，
+    'sint' 按 zigzag 写入，'float' 写入 4 字节浮点。长度为 0 的 bytes 省略不写。
+    """
+    out = []
+    for field in fields:
+        tag, value = field[0], field[1]
+        typ = field[2] if len(field) > 2 else None
+        if typ == 'sint':
+            n = int(value)
+            out.append(_mv5_varint(tag * 8) + _mv5_varint(-n * 2 - 1 if n < 0 else n * 2))
+        elif typ == 'float':
+            out.append(_mv5_varint(tag * 8 + 5) + struct.pack('<f', float(value)))
+        else:
+            raw = value if isinstance(value, (bytes, bytearray)) else str(value).encode('utf-8')
+            if len(raw):
+                out.append(_mv5_varint(tag * 8 + 2) + _mv5_varint(len(raw)) + bytes(raw))
+    return b''.join(out)
+
+
+# ==================== SM3（纯 Python，不依赖 hashlib sm3） ====================
+
+_mv5_SM3_IV = (0x7380166F, 0x4914B2B9, 0x172442D7, 0xDA8A0600,
+           0xA96F30BC, 0x163138AA, 0xE38DEE4D, 0xB0FB0E4E)
+
+
+def _mv5_mv5_sm3_p0(x):
+    return x ^ _mv5_rol32(x, 9) ^ _mv5_rol32(x, 17)
+
+
+def _mv5_mv5_sm3_p1(x):
+    return x ^ _mv5_rol32(x, 15) ^ _mv5_rol32(x, 23)
+
+
+def _mv5_mv5_sm3_compress(v, block):
+    w = list(struct.unpack('>16I', block))
+    for j in range(16, 68):
+        w.append((_mv5_mv5_sm3_p1(w[j - 16] ^ w[j - 9] ^ _mv5_rol32(w[j - 3], 15))
+                  ^ _mv5_rol32(w[j - 13], 7) ^ w[j - 6]) & _mv5_M32)
+    wp = [w[j] ^ w[j + 4] for j in range(64)]
+    a, b, c, d, e, f, g, h = v
+    for j in range(64):
+        t = 0x79CC4519 if j < 16 else 0x7A879D8A
+        ss1 = _mv5_rol32((_mv5_rol32(a, 12) + e + _mv5_rol32(t, j)) & _mv5_M32, 7)
+        ss2 = ss1 ^ _mv5_rol32(a, 12)
+        if j < 16:
+            ff = a ^ b ^ c
+            gg = e ^ f ^ g
+        else:
+            ff = (a & b) | (a & c) | (b & c)
+            gg = (e & f) | ((~e & _mv5_M32) & g)
+        tt1 = (ff + d + ss2 + wp[j]) & _mv5_M32
+        tt2 = (gg + h + ss1 + w[j]) & _mv5_M32
+        d = c
+        c = _mv5_rol32(b, 9)
+        b = a
+        a = tt1
+        h = g
+        g = _mv5_rol32(f, 19)
+        f = e
+        e = _mv5_mv5_sm3_p0(tt2)
+    return tuple(x ^ y for x, y in zip((a, b, c, d, e, f, g, h), v))
+
+
+def _mv5_sm3(data):
+    data = bytes(data)
+    bitlen = len(data) * 8
+    pad = b'\x80' + b'\x00' * ((56 - (len(data) + 1) % 64) % 64) + struct.pack('>Q', bitlen)
+    msg = data + pad
+    v = _mv5_SM3_IV
+    for off in range(0, len(msg), 64):
+        v = _mv5_mv5_sm3_compress(v, msg[off:off + 64])
+    return struct.pack('>8I', *v)
+
+
+# ==================== 分支判定与 hashF13 ====================
+
+def _get_iv(initial, data):
+    value = initial & _mv5_M32
+    for i, byte in enumerate(data):
+        if (i & 1) == 0:
+            value = ((value >> 4) ^ value ^ ((value << 6) & _mv5_M32) ^ byte) & _mv5_M32
+        else:
+            value = (~((value >> 7) ^ value ^ (byte | ((value << 12) & _mv5_M32)))) & _mv5_M32
+    return value
+
+
+def branch(query_hash, body_hash, ts):
+    """query SM3、body MD5 与时间戳共同决定的分支值（取低 4 位）。"""
+    return _get_iv(_get_iv(_get_iv(0x20230928, query_hash), body_hash), _le32(ts)) & 15
+
+
+def _sum_md5(data):
+    check = 0x20220420
+    for i in range(12):
+        temp = (check >> (3 if (i & 1) == 0 else 5)) ^ check
+        if (i & 1) == 0:
+            check = (data[i] ^ ((check << 7) & _mv5_M32)) ^ temp
+        else:
+            check = (~(data[i] | ((check << 11) & _mv5_M32))) ^ temp
+        check &= _mv5_M32
+    return ((check | 4) ^ 0x1000000) & _mv5_M32
+
+
+def hash_f13(query_hash, body_hash, ts):
+    """消息摘要字段（field 13）：仅在分支 12 上有定义。"""
+    if branch(query_hash, body_hash, ts) != 12:
+        raise ValueError('不支持的签名分支')
+    seed = 0x9D4A97C2
+    count = (seed + ts) & _mv5_M32
+    table = [_mv5_ror32(value, count + 1) for value in _HASH_TABLE]
+    shift = (count + 2) & 7
+    pad = bytes((((value | (value << 8)) >> shift) & 255)
+                for value in (0xFA, 0x45, 0x61, 0xD7))
+    data = bytes(query_hash) + bytes(body_hash) + _le32(ts) + pad \
+        + bytes.fromhex('00000000000001a0')
+    schedule = list(struct.unpack('>%dI' % (len(data) // 4), data))
+    for i in range(112):
+        x = schedule[i + 1]
+        y = schedule[i + 14]
+        schedule.append((schedule[i] + schedule[i + 9]
+                         + (_mv5_rol32(x, 14) ^ _mv5_rol32(x, 25) ^ (x >> 3))
+                         + (_mv5_rol32(y, 13) ^ _mv5_rol32(y, 15) ^ (y >> 10))) & _mv5_M32)
+    initial = [_mv5_ror32(value, count) for value in (
+        0x7ABA4FC8, 0x67166507, 0x6403FA00, 0x340F512F,
+        984304912, 3005047866, 2874125293, 2152413264)]
+    state = list(initial)
+    # 分支 12 的状态选择：(1,3,4,0,6,5,2,0,7,7)，共 96 轮
+    for i in range(96):
+        base = seed + i
+        n1 = ((state[4] ^ state[0]) & state[1]) ^ state[4]
+        n2 = _mv5_rol32(state[1], 26) ^ _mv5_rol32(state[1], 21) ^ _mv5_rol32(state[1], 7)
+        n4 = (schedule[base & 127] + n1 + n2 + table[base & 63] + state[6]) & _mv5_M32
+        n5 = _mv5_rol32(state[3], 30) ^ _mv5_rol32(state[3], 19) ^ _mv5_rol32(state[3], 10)
+        n6 = (state[3] & state[5]) | ((state[3] | state[5]) & state[2])
+        old = state[7]
+        state = [state[7]] + state[:7]  # JS: state.unshift(state.pop())
+        state[7] = (n5 + n6 + n4) & _mv5_M32
+        state[0] = (old + n4) & _mv5_M32
+    output = struct.pack('>8I', *[((state[i] + initial[i]) & _mv5_M32) for i in range(8)])
+    folded = _xor(output[:16], output[16:])
+    return folded + _le32(_sum_md5(folded) | 0x20)
+
+
+# ==================== 载体加密 ====================
+
+class _Carrier(object):
+    """协议专用的两轮载体加密，不是标准 AES。"""
+
+    def __init__(self, key, ts):
+        word = ts & 3
+        self.box = _mv5_SBOX[word * 256:(word + 1) * 256]
+        self.con = [[2, 0, 3, 1], [1, 3, 2, 0], [3, 2, 1, 0], [2, 3, 1, 0]][word]
+        self.order = [
+            [0, 9, 14, 15, 4, 13, 2, 7, 8, 1, 6, 3, 12, 5, 10, 11],
+            [0, 9, 14, 11, 4, 13, 2, 3, 8, 1, 6, 15, 12, 5, 10, 7],
+            [0, 9, 14, 3, 4, 13, 2, 15, 8, 1, 6, 11, 12, 5, 10, 7],
+            [0, 9, 14, 15, 4, 13, 2, 3, 8, 1, 6, 11, 12, 5, 10, 7],
+        ][word]
+        initial = [0xBBB5DE72, 0xD4638D5B, 0x92A5F73B, 0x89F8A1C9][word]
+        expanded = bytearray(_xor(_le32(initial) * 4, key) + bytes(32))
+        rounds = 8
+        for i in range(4, 12):
+            at = 4 * (i - 1)
+            a, b, c, d = expanded[at], expanded[at + 1], expanded[at + 2], expanded[at + 3]
+            if (i & 3) == 0:
+                temp = ((initial >> (rounds & 24)) ^ self.box[b]) & 255
+                b = self.box[c]
+                c = self.box[d]
+                d = self.box[a]
+                a = temp
+            rounds += 2
+            expanded[at + 4] = a ^ expanded[at - 12]
+            expanded[at + 5] = b ^ expanded[at - 11]
+            expanded[at + 6] = c ^ expanded[at - 10]
+            expanded[at + 7] = d ^ expanded[at - 9]
+        self.keys = [bytes(expanded[i * 4:i * 4 + 4]) for i in range(12)]
+
+    def _block(self, value):
+        rows = [list(value[i * 4:i * 4 + 4]) for i in range(4)]
+
+        def add(offset):
+            for i in range(4):
+                for j in range(4):
+                    rows[i][j] ^= self.keys[offset + i][self.con[j]]
+
+        add(0)
+        for rnd in (1, 2):
+            before = [[self.box[v] for v in row] for row in rows]
+            flat = [v for i in self.con for v in before[i]]
+            rows = [[flat[at] for at in self.order[i * 4:i * 4 + 4]] for i in range(4)]
+            if rnd == 1:
+                rows = [[row[at] for at in self.con] for row in rows]
+
+                def xt(x):
+                    return ((x << 1) ^ (0x1B if (x & 128) else 0)) & 255
+
+                for i in range(4):
+                    t = rows[0][i] ^ rows[1][i] ^ rows[2][i] ^ rows[3][i]
+                    u = rows[0][i]
+                    rows[0][i] ^= t ^ xt(rows[0][i] ^ rows[1][i])
+                    rows[1][i] ^= t ^ xt(rows[1][i] ^ rows[2][i])
+                    rows[2][i] ^= t ^ xt(rows[2][i] ^ rows[3][i])
+                    rows[3][i] ^= t ^ xt(rows[3][i] ^ u)
+            add(rnd * 4)
+        for i in range(4):
+            for j in range(4):
+                rows[i][j] ^= self.keys[4 + i][j]
+        return bytes(v for row in rows for v in row)
+
+    def encrypt(self, source, iv):
+        if len(source) < 248:
+            raise ValueError('载体加密至少需要 248 字节')
+        wire = [6, 5, 3, 4, 2, 7, 1, 0]
+        compact = [1, 7, 3, 6, 2, 0, 4, 5]
+        plaintext = bytearray(32)
+        for i in range(31):
+            for j in range(8):
+                plaintext[i] |= ((source[i * 8 + j] >> wire[j]) & 1) << compact[j]
+        plaintext[31] = 1
+        first = self._block(_xor(bytes(plaintext[:16]), iv))
+        key = first + self._block(_xor(bytes(plaintext[16:]), first))
+        output = bytearray(source)
+        for i in range(31):
+            for j in range(8):
+                at = i * 8 + j
+                output[at] = (output[at] & ~(1 << wire[j])) \
+                    | (((key[i] >> compact[j]) & 1) << wire[j])
+        return key[31:] + bytes(output)
+
+
+def _xmxor(data, key):
+    """消息体的逐字节混淆（配合 SIGN_KEY 派生的 hash）。"""
+    encoded = bytearray(len(data))
+    for i in range(len(data)):
+        at = (i * 4) & 28
+        d0 = key[at]
+        d1 = key[at + 1]
+        value = (~((((data[i] << 4) | (data[i] >> 4)) & 255) + d0)) ^ d1
+        value = (((value & 255) << 3) | ((value & 255) >> 5)) & 255
+        encoded[len(data) - i - 1] = ~(((value + d1) & 255) ^ d0) & 255
+    last = encoded[-1] ^ encoded[-2]
+    first = encoded[0]
+    encoded[0] = (~last + first) & 255
+    encoded[1] = ((encoded[0] ^ encoded[-1] ^ 254) + encoded[1]) & 255
+    encoded[2] = (encoded[2]
+                  + ((last - first)
+                     ^ (((encoded[1] << 3) | (encoded[1] >> 5)) & 255) ^ 2)) & 255
+    for i in range(len(encoded) - 4):
+        temp = ((((encoded[i + 2] << 3) | (encoded[i + 2] >> 5)) & 255)
+                ^ encoded[i + 1] ^ (i + 3))
+        encoded[i + 3] = (~temp + encoded[i + 3]) & 255
+    encoded[-1] ^= encoded[-2]
+    total = sum(encoded[1:])
+    encoded[0] = ((encoded[0] ^ encoded[1]) + total) & 255
+    return bytes(encoded)
+
+
+# ==================== Helios ====================
+
+def helios(ts):
+    """x-helios：基于 khronos 的 34 轮 ARX 分组结果。"""
+    nonce = _le32(_random32())
+    ascii_hex = _md5(nonce + b'8662').hex().encode('ascii')
+    words = [struct.unpack_from('<Q', ascii_hex, i * 8)[0] for i in range(4)]
+    # 轮密钥表共 35 项：由 md5 十六进制串的 4 个 64 位字按固定递推展开。
+    table = [words[0]]
+    b0 = words.pop(0)
+    b8 = words.pop(0)
+    for i in range(34):
+        value = ((_mv5_ror64(b8, 8) + b0) & _mv5_M64) ^ i
+        words.append(value)
+        value = (value ^ _mv5_ror64(b0, 61)) & _mv5_M64
+        table.append(value)
+        b0 = value
+        b8 = words.pop(0)
+    text = ('%d-646637794-8662' % ts).encode('ascii')
+    padding = 16 - (len(text) % 16)
+    data = text + bytes([padding]) * padding
+    output = bytearray()
+    for at in range(0, len(data), 16):
+        a, b = struct.unpack_from('<QQ', data, at)
+        for i in range(34):
+            b = (table[i] ^ ((a + _mv5_ror64(b, 8)) & _mv5_M64)) & _mv5_M64
+            a = (b ^ _mv5_ror64(a, 61)) & _mv5_M64
+        output += struct.pack('<QQ', a, b)
+    return base64.b64encode(nonce + bytes(output)).decode('ascii')
+
+
+# ==================== Medusa ====================
+
+def _medusa(query_hash, f13, ts, who, field21=369, now_ms=None):
+    """
+    组装 x-medusa。
+    query_hash: query 字符串的 SM3；f13: hash_f13 的输出；ts: 秒级时间戳；
+    who: 设备与版本参数（需含 device_id / os_version / channel / version_name /
+         device_type，device_brand 可缺省）；field21: 线路标识，默认 369。
+    """
+    if now_ms is None:
+        now_ms = int(time.time() * 1000)
+    flags = bytes(8)
+    brand = who.get('device_brand') or 'HONOR'
+    env_launch = _randbelow(21) + 100
+    env_pid = _randbelow(2000) + 10001
+    device = _proto([
+        (1, 1, 'sint'), (2, 2, 'sint'), (3, '8662'), (4, who['device_id']),
+        (5, DEVICE_TOKEN), (6, '!noperm!'), (7, -888888, 'sint'), (8, -888888, 'sint'),
+        (9, 3, 'sint'), (10, -888888, 'sint'), (11, '!notset!'), (12, 'Asia/Shanghai,8'),
+        (13, 'zh_CN'), (14, 4, 'sint'),
+        (16, 0, 'float'), (17, 0, 'float'), (18, 0, 'float'), (19, 0, 'float'),
+        (20, 0, 'float'), (21, 0, 'float'),
+        (22, who['os_version']), (23, 41, 'sint'), (24, 36, 'sint'),
+        (25, _PROCESS_STARTED, 'sint'), (26, _PROCESS_STARTED, 'sint'),
+        (27, _PROCESS_STARTED, 'sint'), (28, now_ms, 'sint'),
+        (29, -1, 'sint'), (30, who['device_type']), (31, brand),
+        (32, who['device_type']), (33, who['device_type']), (34, brand),
+        (35, brand), (36, brand), (38, 31, 'sint'),
+    ])
+    env = _proto([
+        (1, env_launch, 'sint'), (2, 247235599, 'sint'), (3, 247235596, 'sint'),
+        (5, 7, 'sint'), (6, 'v04.10.03.04-bugfix'), (7, env_pid, 'sint'),
+        (8, who['channel']), (12, device),
+        (13, _proto([(1, ts, 'sint'), (2, -2, 'sint'), (4, 200, 'sint')])),
+        (14, who['version_name']),
+    ])
+    message = _proto([
+        (1, _MAGIC), (2, 5, 'sint'), (3, _random32(), 'sint'), (4, '8662'),
+        (5, who['device_id']), (6, '646637794'), (7, who['version_name']),
+        (8, 'v04.10.03-ml-android'), (9, 0x040A0300, 'sint'),
+        (10, flags), (12, ts, 'sint'), (13, f13), (14, bytes(query_hash[:6])),
+        (15, _proto([(1, 305, 'sint'), (2, 4, 'sint'), (3, 694367, 'sint'),
+                     (5, 1621072674, 'sint')])),
+        (16, DEVICE_TOKEN),
+        (17, ts, 'sint'), (20, 'none'), (21, field21, 'sint'), (23, env),
+        (24, '{"cmr":16777216,"cmr2":16777216,"un_h":11,"vpn":0,"kd":0,'
+             '"dyn":"","do":1,"tk":true}'),
+    ])
+    nonce = _random32()
+    high = (nonce >> 16) & 255
+    digest = _mv5_sm3(_SIGN_KEY + _le32(nonce) + _SIGN_KEY)
+    seed = _le32(~(((high << 11) | (nonce >> 24)) ^ (high >> 5) ^ high))
+    transformed = bytearray((flags + _xmxor(message, digest))[::-1])
+    for i in range(len(transformed)):
+        transformed[i] ^= seed[(~i) & 3]
+    check = 0x18000001 | ((query_hash[0] & 63) << 14) | ((f13[0] & 63) << 8)
+    packed = bytes([0xCA]) + _le32(_random32()) + _le32(check) + bytes(transformed) \
+        + bytes([(nonce >> 16) & 255, (nonce >> 24) & 255])
+    encrypted = _Carrier(_md5(_SIGN_KEY[:16]), ts).encrypt(packed, _md5(_SIGN_KEY[16:]))
+    prefix = bytearray(_le32(5) + _MAGIC)
+    time_bytes = _le32(ts)
+    for i in range(len(prefix)):
+        prefix[i] ^= time_bytes[i & 3]
+    return base64.b64encode(
+        bytes(prefix) + bytes([nonce & 255, (nonce >> 8) & 255, 0, 1]) + encrypted
+    ).decode('ascii')
+
+
+# ==================== 对外入口 ====================
+
+def encode(value):
+    """与上游 URLEncoder 一致的编码：空格为 %20，* 与 ~ 保持原样。"""
+    out = []
+    for byte in str(value).encode('utf-8'):
+        ch = chr(byte)
+        if (ch.isalnum() and ch.isascii()) or ch in '-_.~*':
+            out.append(ch)
+        else:
+            out.append('%%%02X' % byte)
+    return ''.join(out)
+
+
+def _utf16_len(value):
+    return len(value.encode('utf-16-le', 'surrogatepass')) // 2
+
+
+def _js_key_order(keys):
+    """JS 对象键序：规范数组下标键（0 <= n < 2^32-1）升序在前，其余按插入序。"""
+    indexed = []
+    rest = []
+    for key in keys:
+        if re.match(r'^(0|[1-9]\d*)$', key) and int(key) < 0xFFFFFFFF:
+            indexed.append(key)
+        else:
+            rest.append(key)
+    indexed.sort(key=int)
+    return indexed + rest
+
+
+def _validated_values(values):
+    """校验并规整 query 参数（与 JS validatedValues 一致）。"""
+    if not isinstance(values, dict):
+        raise TypeError('签名参数必须是普通对象')
+    if len(values) > 128:
+        raise ValueError('签名参数过多')
+    result = {}
+    for key in _js_key_order(list(values.keys())):
+        value = values[key]
+        if not isinstance(key, str) or not key or _utf16_len(key) > 128 \
+                or not isinstance(value, str) or _utf16_len(value) > 8192 \
+                or any(ord(c) <= 0x1F or 0x7F <= ord(c) <= 0x9F for c in key + value):
+            raise TypeError('签名参数必须是有界的字符串，且不含控制字符')
+        try:
+            encode(key)
+            encode(value)
+        except (UnicodeEncodeError, ValueError):
+            raise TypeError('签名参数必须是合法的 Unicode 字符串')
+        result[key] = value
+    for key in ('device_id', 'iid'):
+        if not re.match(r'^[1-9]\d{0,29}$', result.get(key) or ''):
+            raise TypeError('签名参数 %s 必须是正整数形式的字符串' % key)
+    for key in ('cdid', 'version_name', 'channel', 'os_version', 'device_type'):
+        if not result.get(key) or not result[key].strip() or _utf16_len(result[key]) > 128:
+            raise TypeError('签名参数 %s 必填且长度受限' % key)
+    if 'aid' in result and result['aid'] != '8662':
+        raise TypeError('签名参数 aid 必须为 8662')
+    return result
+
+
+def _normalized_href(base_url):
+    """校验 base_url 并按 JS new URL(base).href 的常见形态规整。"""
+    if not isinstance(base_url, str) or _utf16_len(base_url) > 8192 \
+            or re.search(r'[\s?#]', base_url):
+        raise TypeError('接口地址必须是不含 query 的 HTTPS URL')
+    try:
+        parsed = urlsplit(base_url)
+        port = parsed.port
+    except ValueError:
+        raise TypeError('接口地址不是合法的 URL')
+    if parsed.scheme != 'https' or not parsed.hostname \
+            or parsed.username or parsed.password \
+            or (port is not None and port != 443):
+        raise TypeError('接口地址必须是不含凭据与自定义端口的 HTTPS URL')
+    host = parsed.hostname
+    if ':' in host:  # IPv6
+        host = '[%s]' % host
+    elif not host.isascii():
+        host = host.encode('idna').decode('ascii')
+    path = parsed.path or '/'
+    # JS URL 会对路径中的非 ASCII 与 " < > \ ^ ` { | } 做百分号编码
+    path = ''.join(
+        ch if ord(ch) < 128 and ch not in '"<>\\^`{|}'
+        else ''.join('%%%02X' % b for b in ch.encode('utf-8'))
+        for ch in path)
+    return 'https://%s%s' % (host, path)
+
+
+def _medusa_v5_sign(base_url, values, body=None, now_ms=None, field21=369):
+    """
+    生成一次请求的签名。
+
+    在 0..1023 内调整 _rticket 直到落入服务端接受的分支（低 4 位 = 12），
+    返回 (url, headers)；headers 含 x-khronos / x-helios / x-medusa，
+    body 非空时另含 x-ss-stub（与 JS 一致）。
+    """
+    href = _normalized_href(base_url)
+    if now_ms is None:
+        now_ms = int(time.time() * 1000)
+    if isinstance(now_ms, bool) or not isinstance(now_ms, int) \
+            or now_ms < 0 or now_ms // 1000 > 0x7FFFFFFF:
+        raise ValueError('时间戳必须是非负整数毫秒')
+    if isinstance(field21, bool) or not isinstance(field21, int) \
+            or field21 < 0 or field21 > 0xFFFF:
+        raise ValueError('field21 必须是 16 位无符号整数')
+    if body is not None and not isinstance(body, (bytes, bytearray, memoryview)):
+        raise TypeError('请求体必须是 bytes 或 None')
+    body_bytes = None if body is None else bytes(body)
+    who = _validated_values(values)
+    ts = now_ms // 1000
+    body_hash = _md5(b'') if body_bytes is None else _md5(body_bytes)
+    if 'ts' in who:
+        who['ts'] = str(ts)
+    for offset in range(1024):
+        merged = dict(who)
+        merged['_rticket'] = str(now_ms + offset)
+        query = '&'.join(
+            '%s=%s' % (encode(key), encode(merged[key]))
+            for key in _js_key_order(list(merged.keys())))
+        query_hash = _mv5_sm3(query.encode('utf-8'))
+        if branch(query_hash, body_hash, ts) != 12:
+            continue
+        # 随机调用顺序与 JS 一致：先 helios，再 medusa
+        helios_value = helios(ts)
+        headers = {
+            'x-khronos': str(ts),
+            'x-helios': helios_value,
+            'x-medusa': _medusa(query_hash, hash_f13(query_hash, body_hash, ts),
+                                ts, who, field21, now_ms),
+        }
+        if body_bytes is not None:
+            headers['x-ss-stub'] = body_hash.hex().upper()
+        return href + '?' + query, headers
+    raise RuntimeError('无法在 1024 个 _rticket 内选到可用的签名分支')
+
+
 def _signed_post(endpoint, extra, body_obj, label, parse_fn):
+    # 2026-12-24 起上游只接受新版 Medusa 封装，旧签名回 HTTP 200 空 body；
+    # 详情/播放/弹幕统一走新签名，body 明文 JSON 不 gzip。
+    # 详情域名家里可能解析不了旧域名(sinfonlinea)，按 reading->sinfonlineb->
+    # sinfonlinea->api5-normal 顺序换域名重试，空响应/网络错才换。
     _ensure_device()
-    body = gzip.compress(_js_json(body_obj))
+    body = _js_json(body_obj)
+    hosts = [None]
+    if '/novel/player/' in endpoint or '/novel/commentapi/' in endpoint:
+        hosts = ['reading.snssdk.com', 'api5-normal-sinfonlineb.fqnovel.com',
+                 'api5-normal-sinfonlinea.fqnovel.com', 'api5-normal.fqnovel.com']
     last = ''
     for attempt in range(2):
-        url, headers = _jhi(body, endpoint, extra)
-        status, raw = _http(url, data=body, headers=headers, timeout=20)
-        text = raw.decode('utf-8', 'replace')
-        retryable = status in (401, 403)
-        if status == 200:
-            if not text.strip():
-                last = 'HTTP 200 empty body'
-                retryable = True
-            else:
+        for host in hosts:
+            ep = endpoint
+            if host:
+                ep = re.sub(r'^https://[^/]+', 'https://' + host, endpoint)
+            values = _params743()
+            values.update(extra or {})
+            values['cdid'] = _DEVICE.get('cdid') or str(uuid.uuid4())
+            url, headers = _medusa_v5_sign(ep, values, body)
+            headers['User-Agent'] = UA_743
+            headers['Content-Type'] = 'application/json; charset=UTF-8'
+            headers['Accept'] = 'application/json; charset=utf-8,application/x-protobuf'
+            try:
+                status, raw = _http(url, data=body, headers=headers, timeout=20)
+            except Exception as ex:
+                last = 'net: %s' % ex
+                continue
+            text = raw.decode('utf-8', 'replace')
+            if status == 200 and text.strip():
                 try:
                     obj = json.loads(text)
                 except Exception:
                     obj = None
-                if not isinstance(obj, dict):
-                    last = 'HTTP 200 not a JSON object'
-                else:
+                if isinstance(obj, dict):
                     code = None
                     base_resp = obj.get('BaseResp') or {}
                     for cand in (obj.get('Code'), obj.get('code'), obj.get('status_code'),
@@ -1297,17 +1953,18 @@ def _signed_post(endpoint, extra, body_obj, label, parse_fn):
                         if cc != 0:
                             code = cc
                             break
-                    if code is not None:
-                        last = 'HTTP 200 biz code %s' % code
-                        retryable = code in (401, 403, 101000)
-                    else:
+                    if code is None:
                         try:
                             return parse_fn(obj)
                         except Exception as ex:
                             last = 'parse: %s' % ex
-        else:
-            last = 'HTTP %s' % status
-        if attempt == 0 and retryable:
+                    else:
+                        last = 'HTTP 200 biz code %s' % code
+                else:
+                    last = 'HTTP 200 not a JSON object'
+            else:
+                last = 'HTTP %s empty body' % status if status == 200 else 'HTTP %s' % status
+        if attempt == 0:
             _ensure_device(force=True)
     raise RuntimeError('%s failed: %s' % (label, last))
 
@@ -1602,12 +2259,9 @@ def _detail_vod(series_id):
         return info
 
     return _signed_post(API_DETAIL, {},
-                        {'biz_param': {'detail_page_version': 0, 'device_level': 3,
-                                       'from_video_id': '', 'need_all_video_definition': True,
-                                       'need_mp4_align': False, 'source': 4,
-                                       'use_os_player': False, 'use_video_detail_cache': False,
-                                       'video_platform': 3},
-                         'series_id': str(series_id)},
+                        {'series_id': str(series_id),
+                         'biz_param': {'video_id_type': 1, 'source': 5,
+                                       'detail_page_version': 0}},
                         'detail', parse_fn)
 
 

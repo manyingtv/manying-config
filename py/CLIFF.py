@@ -2,7 +2,7 @@
 # CLIFF
 # 后端：https://watchcliff.com（官方网页版接口）
 # 试验上站，成品下站。免费集现取签名 m3u8，付费集后端锁只标金币。
-# 分类写死+种子秒出+后台刷新；海报带UA/Referer头(服务器拦无头403)；详情出集。
+# 分类写死+种子秒出+后台刷新；海报裸地址(实测无头200，拼@UA破图)；详情出集。
 import json
 import re
 import sys
@@ -92,8 +92,6 @@ class Spider(Spider):
         pic = w.get('posterUrl') or w.get('heroUrl') or ''
         if pic.startswith('/'):
             pic = 'https://watchcliff.com' + pic
-        if pic:
-            pic += '@User-Agent=%s@Referer=https://watchcliff.com/' % self.headers['User-Agent']
         return pic
 
     def _vod(self, w):

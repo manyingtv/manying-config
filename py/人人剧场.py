@@ -3,6 +3,9 @@
 # 后端：https://rrsp-api.kejiqianxian.com:60425（源头现成 py 同后端）
 # 海外沙箱该端口空回复/超时，家里电视为准。电视开VPN走海外节点也会被封，须直连。
 # 2026-12-29 电视有分类没资源：超时8秒放宽20秒+重试一次，分类失败出诊断卡写明错误。
+# 2026-12-29 电视诊断卡 HTTPSConnectionPool 连不上：多路回退
+# https:60425→http:60425→https:443→http:80→rrsp.wang 同四路，每路6秒，
+# 通的那路记住后续直用；全失败诊断卡逐路写错误。源头无新域名版本。
 import json
 import re
 import sys
@@ -17,6 +20,18 @@ PARSE_HOSTS = ('iqiyi.com', 'v.qq.com', 'youku.com', 'mgtv.com', 'bilibili.com')
 
 class Spider(Spider):
     host = 'https://rrsp-api.kejiqianxian.com:60425'
+    hosts = [
+        'https://rrsp-api.kejiqianxian.com:60425',
+        'http://rrsp-api.kejiqianxian.com:60425',
+        'https://rrsp-api.kejiqianxian.com',
+        'http://rrsp-api.kejiqianxian.com',
+        'https://rrsp.wang:60425',
+        'http://rrsp.wang:60425',
+        'https://rrsp.wang',
+        'http://rrsp.wang',
+    ]
+    _ok_host = None
+    _route_errs = []
     headers = {
         'User-Agent': 'rrsp.wang',
         'Accept': 'application/json, text/plain, */*',
@@ -42,15 +57,24 @@ class Spider(Spider):
         return '人人剧场'
 
     def _post(self, path, payload):
-        last = None
-        for _ in range(2):
+        routes = ([self._ok_host] if self._ok_host else []) + \
+            [h for h in self.hosts if h != self._ok_host]
+        errs = []
+        for host in routes:
             try:
-                resp = self.post(self.host + path, data=json.dumps(payload),
-                                 headers=self.headers, timeout=20, verify=False)
-                return resp.json()
+                resp = self.post(host + path, data=json.dumps(payload),
+                                 headers=self.headers, timeout=6, verify=False)
+                data = resp.json()
+                if not isinstance(data, dict) or 'data' not in data and 'detailData' not in data:
+                    raise ValueError('回包无data: %s' % str(data)[:60])
+                self._ok_host = host
+                self.host = host
+                return data
             except Exception as e:
-                last = e
-        raise last
+                errs.append('%s=%s' % (host.replace('https://', 's://').replace('http://', '://'),
+                                       type(e).__name__))
+        self._route_errs = errs
+        raise RuntimeError(' | '.join(errs))
 
     @staticmethod
     def _bad_text(text):
@@ -75,12 +99,12 @@ class Spider(Spider):
             return {'list': vods,
                     'pagecount': data.get('pagecount', 1), 'page': pg}
         except Exception as e:
-            return {'list': [self._diag('%s: %s' % (type(e).__name__, str(e)[:80]))],
+            return {'list': [self._diag(str(e)[:220])],
                     'pagecount': 1, 'page': pg}
 
     def _diag(self, msg):
         return {'vod_id': 'diag', 'vod_name': '诊断:' + msg,
-                'vod_pic': '', 'vod_remarks': '后端 ' + self.host + ' 开VPN会被封,关VPN直连试',
+                'vod_pic': '', 'vod_remarks': '8路全试 开VPN会被封,关VPN直连试',
                 'vod_year': ''}
 
     def searchContent(self, key, quick, pg='1'):

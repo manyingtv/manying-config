@@ -46,6 +46,7 @@ import re
 import threading
 import time
 import urllib.parse
+import urllib.request
 
 try:
     from base.spider import Spider as _BaseSpider
@@ -269,7 +270,40 @@ class Spider(_BaseSpider):
             if body:
                 self._learn_token(body)
                 return body, host
+        # raw直连全失败时普通HTTPS兜底 (2026-12-29: 云端/代理环境raw socket
+        # 绕不过去时靠这条; 家里raw能通时不会走到这里)
+        for host in hosts:
+            u = path if path.startswith('http') else host + path
+            try:
+                body = self._urllib_get(u, host, timeout)
+            except Exception:
+                continue
+            if body and 'Protected by cdndefend' in body:
+                sol = self._solve_challenge(body)
+                if not sol:
+                    continue
+                self._cookies[host] = sol
+                try:
+                    body = self._urllib_get(u, host, timeout)
+                except Exception:
+                    continue
+                if not body or 'Protected by cdndefend' in body:
+                    continue
+            if body:
+                self._learn_token(body)
+                return body, host
         return None, self.host
+
+    def _urllib_get(self, url, host, timeout):
+        headers = {'User-Agent': UA,
+                   'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                   'Accept-Language': 'zh-CN,zh;q=0.9'}
+        ck = self._cookies.get(host)
+        if ck:
+            headers['Cookie'] = 'cdndefend_js_cookie=' + ck
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode('utf-8', 'ignore')
 
     def _learn_token(self, html):
         m = re.search(r'/search\?k=[^"\']*?(?:&amp;|&)t=([A-Za-z0-9%+/=]+)', html or '')

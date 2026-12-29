@@ -15,6 +15,9 @@
 只能按视频码率极低判疑似，电视实看为准。
 2026-12-29修地址后缀编码bug：成品线带 $LR•IPV4 类备注后缀，
 请求前剥掉并编码非ASCII，不再误报 UnicodeEncodeError。
+2026-12-29用户令转圈检测并入现有流程（不加卡）：真拉连续3个分片，
+查后续片404/断、序列停滞、实测速度，家里100多kbps能播，
+低于100kbps判转圈，报告转圈段列台名源几速度。
 """
 from __future__ import annotations
 import os, re, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
@@ -31,11 +34,12 @@ UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
 YWZ_URL = 'http://127.0.0.1:18977/ywz.m3u'
 MERGED_URL = 'http://127.0.0.1:18977/merged.m3u'
 SLOW_SEC = 5    # 能播但超这个秒数进慢台
+STALL_MIN_KBPS = 100  # 转圈门槛：连续分片平均速度低于此判卡（家里100多kb能播，不用1M）
 BAD_SEC = 15    # 能播但超这个秒数算坏线
 _lock = threading.Lock()
 _ysp_lock = threading.Lock()          # 央视投屏/直签串行，防连点冷却
 _state = {'running': False, 'scope': '', 'total': 0, 'done': 0,
-          'ok': 0, 'bad': [], 'slow': [], 'deep': [], 'started': 0, 'finished': 0,
+          'ok': 0, 'bad': [], 'slow': [], 'deep': [], 'stall': [], 'started': 0, 'finished': 0,
           'note': '没测：点全部验活或分组卡开始', 'txt_path': '', 'ver': '',
           'all_total': 0, 'skipped': 0, 'skipped_grp': 0,
           'skipped_self': 0, 'first_bad': 0,
@@ -51,9 +55,11 @@ def _clean_url(url):
     return urllib.parse.quote(url, safe=":/?#[]@!$&'()*+,;=%-._~")
 
 
-def _get(url, timeout=8, max_bytes=262144, range_bytes=0):
+def _get(url, timeout=8, max_bytes=262144, range_bytes=0, extra=None):
     url = _clean_url(url)
     headers = {'User-Agent': UA, 'Accept-Encoding': 'identity'}
+    if extra:
+        headers.update(extra)
     if range_bytes:
         headers['Range'] = 'bytes=0-%d' % (range_bytes - 1)
     req = urllib.request.Request(url, headers=headers)
@@ -77,16 +83,25 @@ def _parse_m3u(txt):
     """回 [(分组, 台名, 地址, 源几)]，同名第几条就是源几。"""
     out, group, name = [], '', ''
     seen = {}
+    pending = {}
     for line in txt.splitlines():
         line = line.strip()
         if line.startswith('#EXTINF'):
             m = re.search(r'group-title="([^"]*)"', line)
             group = m.group(1) if m else ''
             name = line.rsplit(',', 1)[-1].strip() if ',' in line else ''
+        elif line.startswith('#EXTVLCOPT:') and '=' in line:
+            k, v = line[len('#EXTVLCOPT:'):].split('=', 1)
+            k = k.strip().lower()
+            if k in ('http-referrer', 'http-referer'):
+                pending['Referer'] = v.strip()
+            elif k == 'http-user-agent':
+                pending['User-Agent'] = v.strip()
         elif line and not line.startswith('#') and name:
             seen[name] = seen.get(name, 0) + 1
-            out.append((group, name, line, seen[name]))
+            out.append((group, name, line, seen[name], dict(pending)))
             name = ''
+            pending = {}
     return out
 
 
@@ -275,53 +290,122 @@ def _deep_stream(data, dur=0):
         return _deep_flv(data)
     return _deep_ts(data, dur)
 
+
+def _segments(txt, base):
+    """回 (序列号, [(分片地址,时长)])。"""
+    seq, segs, dur = None, [], 0.0
+    for line in txt.splitlines():
+        line = line.strip()
+        if line.startswith('#EXT-X-MEDIA-SEQUENCE:'):
+            try:
+                seq = int(line.split(':', 1)[1])
+            except ValueError:
+                seq = None
+        elif line.startswith('#EXTINF:'):
+            try:
+                dur = float(line[len('#EXTINF:'):].split(',')[0])
+            except ValueError:
+                dur = 0.0
+        elif line and not line.startswith('#'):
+            segs.append((urllib.parse.urljoin(base, line), dur))
+            dur = 0.0
+    return seq, segs
+
+
+def _seq_stalled(seq1, segs1, seq2, segs2, elapsed, seg_dur):
+    if seq1 is None or seq2 is None or not segs1 or not segs2:
+        return False
+    if seq2 < seq1:
+        return True
+    return (seq2 == seq1 and segs2[-1][0] == segs1[-1][0]
+            and seg_dur > 0 and elapsed >= seg_dur)
+
+
+def _stall_check(txt, final, extra):
+    """转圈检测：连续拉最后3片测速+序列检查。回 '' 正常/判定语带速度。
+    首片已在主流程测过，这里专抓后续片断和整体太慢。"""
+    seq, segs = _segments(txt, final)
+    if len(segs) < 2:
+        return ''
+    t0 = time.time()
+    total_b, total_t = 0, 0.0
+    for idx, (seg, _dur) in enumerate(segs[-3:]):
+        status, body, _f, dt, err = _get(seg, timeout=10,
+                                         max_bytes=262144,
+                                         range_bytes=262144, extra=extra)
+        if status not in (200, 206) or not body:
+            if idx > 0:
+                kbps = total_b * 8 / total_t / 1000.0 if total_t else 0
+                return '连续分片断(第%d片%s 约%dkbps)' % (
+                    idx + 1, status or '连不上', int(kbps))
+            return ''
+        if body[:200].decode('utf-8', 'ignore').lstrip().startswith('<'):
+            if idx > 0:
+                return '连续分片断(第%d片HTML错误页)' % (idx + 1)
+            return ''
+        total_b += len(body)
+        total_t += max(dt, 0.001)
+    kbps = total_b * 8 / total_t / 1000.0 if total_t else 0
+    if kbps < STALL_MIN_KBPS:
+        return '转圈慢(约%dkbps<门槛%d)' % (int(kbps), STALL_MIN_KBPS)
+    status, body, final2, dt, err = _get(final, timeout=8, extra=extra)
+    if status in (200, 206):
+        seq2, segs2 = _segments(body.decode('utf-8', 'ignore'), final2)
+        seg_dur = max([d for _u, d in segs[-3:]] + [0.0])
+        if _seq_stalled(seq, segs, seq2, segs2, time.time() - t0, seg_dur):
+            return '序列停滞(seq%s->%s 约%dkbps)' % (seq, seq2, int(kbps))
+    return ''
+
+
 def _test_one(item):
     """测一条线：清单 -> (变体) -> 首分片。回 (好坏, 原因, 耗时)。"""
     group, name, url = item[0], item[1], item[2]
+    extra = item[4] if len(item) > 4 else {}
     if not url:
-        return False, '空地址', 0.0, ''
+        return False, '空地址', 0.0, '', ''
     t0 = time.time()
     last = ''
     for attempt in (1, 2):            # 首403/502重试一次，仍坏才判坏
-        status, body, final, dt, err = _get(url, timeout=10)
+        status, body, final, dt, err = _get(url, timeout=10, extra=extra)
         txt = body.decode('utf-8', 'ignore')
         if status in (200, 206) and '#EXTM3U' in txt[:2048]:
             break
         if status in (200, 206):
             if _looks_stream(body):   # FLV/TS直流算活（轮播）
-                return True, '', time.time() - t0, _deep_stream(body)
+                return True, '', time.time() - t0, _deep_stream(body), ''
             return False, '清单%d %s' % (status, _body_kind(body)), \
-                time.time() - t0, ''
+                time.time() - t0, '', ''
         last = '清单%s %s' % (status or '连不上', _clean_err(err))
         if status not in (403, 502, 0) or attempt == 2:
-            return False, last.rstrip(), time.time() - t0, ''
+            return False, last.rstrip(), time.time() - t0, '', ''
         time.sleep(1)
     # 主清单先下变体，媒体清单直接拿分片
     if '#EXT-X-STREAM-INF' in txt:
         variant = _first_uri(txt, final)
         if not variant:
-            return False, '主清单无变体', time.time() - t0, ''
-        status, body, final, dt, err = _get(variant, timeout=8)
+            return False, '主清单无变体', time.time() - t0, '', ''
+        status, body, final, dt, err = _get(variant, timeout=8, extra=extra)
         txt = body.decode('utf-8', 'ignore')
         if status in (200, 206) and _looks_stream(body):
-            return True, '', time.time() - t0, _deep_stream(body)
+            return True, '', time.time() - t0, _deep_stream(body), ''
         if status not in (200, 206) or '#EXTM3U' not in txt[:2048]:
             why = ('变体清单%d %s' % (status, _body_kind(body))) \
                 if status in (200, 206) else \
                 ('变体清单%s %s' % (status or '连不上', _clean_err(err)))
-            return False, why.rstrip(), time.time() - t0, ''
+            return False, why.rstrip(), time.time() - t0, '', ''
     seg = _first_uri(txt, final)
     dur_m = re.search(r'#EXTINF:([0-9.]+)', txt)
     seg_dur = float(dur_m.group(1)) if dur_m else 0
     if not seg:
-        return False, '清单无分片', time.time() - t0, ''
-    status, body, final, dt, err = _get(seg, timeout=8, max_bytes=524288,
-                                        range_bytes=524288)
+        return False, '清单无分片', time.time() - t0, '', ''
+    status, body, final_seg, dt, err = _get(seg, timeout=8, max_bytes=524288,
+                                        range_bytes=524288, extra=extra)
     if status not in (200, 206) or not body:
         return False, ('分片%s %s' % (status or '连不上',
                                       _clean_err(err))).rstrip(), \
-            time.time() - t0, ''
-    return True, '', time.time() - t0, _deep_ts(body, seg_dur)
+            time.time() - t0, '', ''
+    return True, '', time.time() - t0, _deep_ts(body, seg_dur), \
+        _stall_check(txt, final, extra)
 
 
 def _test_guarded(item):
@@ -338,6 +422,7 @@ def _report_text():
         s = dict(_state)
         bad = list(s['bad'])
         slow = list(s['slow'])
+        stall = list(s.get('stall') or [])
     lines = []
     if s['running'] and s.get('phase') == '复测':
         lines.append('验活复测中 %s 复测%d/%d 首测坏%d 已救回%d '
@@ -359,12 +444,13 @@ def _report_text():
                      % (t[0], t[1], t[2], t[3]))
         lines.append('验活完成 %s 共%d条线 实测%d '
                      '跳过%d(港澳台国际%d 自签线%d) 好%d '
-                     '真坏%d(首测坏%d 复测救回%d) 深检%d 慢%d 用时%d秒 %s'
+                     '真坏%d(首测坏%d 复测救回%d) 深检%d 转圈%d 慢%d 用时%d秒 %s'
                      % (s['scope'], s['all_total'] or s['total'],
                         s['total'], s['skipped'], s['skipped_grp'],
                         s['skipped_self'], s['ok'], len(bad),
                         s['first_bad'], s['rescued'],
                         len(s.get('deep') or []),
+                        len(s.get('stall') or []),
                         len(slow), int(s['finished'] - s['started']),
                         s['ver']))
     else:
@@ -378,10 +464,14 @@ def _report_text():
     if deep:
         lines.append('--- 深检%d条(静止/黑屏/无画面/仅音轨) ---' % len(deep))
         lines += deep
+    if stall:
+        lines.append('--- 转圈%d条(连续分片断/序列停滞/低于%dkbps) ---'
+                     % (len(stall), STALL_MIN_KBPS))
+        lines += stall
     if slow:
         lines.append('--- 慢台%d条(能播%d-%d秒，超%d秒算坏线) ---' % (len(slow), SLOW_SEC, BAD_SEC, BAD_SEC))
         lines += slow
-    if s['total'] and not s['running'] and not bad and not (s.get('deep')):
+    if s['total'] and not s['running'] and not bad and not (s.get('deep')) and not stall:
         lines.append('全好，没有坏台')
     return '\n'.join(lines)
 
@@ -458,7 +548,7 @@ def _run(scope, group_filter=''):
                       total=len(items), all_total=len(items) + skipped,
                       skipped=skipped, skipped_grp=skipped_grp,
                       skipped_self=skipped_self, done=0, ok=0, bad=[],
-                      slow=[], deep=[], first_bad=0, rescued=0,
+                      slow=[], deep=[], stall=[], first_bad=0, rescued=0,
                       retest_total=0, retest_done=0, phase='首测',
                       started=time.time(), finished=0, txt_path='',
                       ver=('央视频道' + ver.group(1)) if ver else '',
@@ -483,11 +573,16 @@ def _run(scope, group_filter=''):
 
     bad_entries = []
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for item, (ok, why, cost, deep) in zip(items, pool.map(_test_guarded, items)):
+        for item, (ok, why, cost, deep, stall) in zip(items, pool.map(_test_guarded, items)):
             if ok and deep:
                 with _lock:
                     _state['deep'].append('%s %s %s 源%d %s %s' % (
                         item[0], item[1], _comp_str(item), item[3], deep,
+                        _host_label(item[2])))
+            if ok and stall:
+                with _lock:
+                    _state['stall'].append('%s %s %s 源%d %s %s' % (
+                        item[0], item[1], _comp_str(item), item[3], stall,
                         _host_label(item[2])))
             with _lock:
                 _state['done'] += 1
@@ -522,7 +617,7 @@ def _run(scope, group_filter=''):
         with ThreadPoolExecutor(max_workers=2) as pool:
             futs = [pool.submit(_retest, p) for p in retry_pairs]
             for fut in as_completed(futs):
-                (idx, entry), (ok, why, cost, deep) = fut.result()
+                (idx, entry), (ok, why, cost, deep, stall) = fut.result()
                 with _lock:
                     _state['retest_done'] += 1
                     if ok:
@@ -535,6 +630,12 @@ def _run(scope, group_filter=''):
                             _state['deep'].append('%s %s %s 源%d %s %s' % (
                                 entry[0][0], entry[0][1],
                                 _comp_str(entry[0]), entry[0][3], deep,
+                                _host_label(entry[0][2])))
+                    if stall:
+                        with _lock:
+                            _state['stall'].append('%s %s %s 源%d %s %s' % (
+                                entry[0][0], entry[0][1],
+                                _comp_str(entry[0]), entry[0][3], stall,
                                 _host_label(entry[0][2])))
         with _lock:
             _state['bad'] = [_fmt(item, why, cost)
@@ -564,7 +665,7 @@ def _groups():
     if status != 200:
         return []
     seen = []
-    for g, n, u, s in _parse_m3u(body.decode('utf-8', 'ignore')):
+    for g, n, u, s, _h in _parse_m3u(body.decode('utf-8', 'ignore')):
         if g and g not in seen:
             seen.append(g)
     return seen

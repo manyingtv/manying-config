@@ -20,7 +20,8 @@
 站点入口有 cdndefend 校验页: 题面是一个 40 位十六进制串 c, 找 i 使
   SHA1(c+i) 的摘要第 int(c[0],16) 与下一字节为 0xB0 0x0B, 答案 c+i 写入
   cookie cdndefend_js_cookie 即放行; 本文件用 hashlib 自行求解, 无需浏览器。
-海报: 页面里是 /vod1/... 相对路径, 拼上下方图片域名即为完整地址。
+海报: 页面里是 /vod1/... 相对路径, 拼图片域名即为完整地址; 图片域名会轮换,
+  写死现行域名兜底, 并从页面静态域名下 resourceDomainChecker.js 后台自动学现行域名。
 每步请求带超时, 失败即返回已有结果, 不无限等待。
 ================================================================================
 """
@@ -35,7 +36,9 @@ HOSTS = [
     'https://kkys25.com',
     'https://kkys26.com',
 ]
-PIC_HOST = 'https://vres.qbhxzmv.cn'
+PIC_HOST = 'https://vres.crw279.com'  # 2026-12-29 实拉: 旧 vres.qbhxzmv.cn 已断, 现行此域名裸地址出图
+# 海报域名会轮换: 页面静态域名下 resourceDomainChecker.js 里写着现行图片域名,
+# 拉到页面后后台学一次 (见 _learn_pic_host), 学到就换, 学不到用上面写死的。
 
 # 不收的线路 (网页端打开是应用专属提示, 拿不到播放地址)
 DROP_SOURCES = {'4K'}
@@ -80,10 +83,46 @@ def _pic(path):
     if not path:
         return ''
     if path.startswith('http'):
-        return path
+        # 旧图片域名 (vres.*) 的绝对地址改拼现行域名, 路径不变
+        m = re.match(r'https?://vres\.[^/]+(/.*)', path)
+        return PIC_HOST + m.group(1) if m else path
     if path.startswith('/'):
         return PIC_HOST + path
     return PIC_HOST + '/' + path
+
+
+_pic_learn_started = False
+
+
+def _learn_pic_host(html):
+    """从页面静态域名后台学现行图片域名, 只学一次, 不挡前台。"""
+    global _pic_learn_started
+    if _pic_learn_started or not html:
+        return
+    m = re.search(r'https://([A-Za-z0-9.-]+)/vod_pc_static_kkdy/', html)
+    if not m:
+        return
+    _pic_learn_started = True
+    static_host = 'https://' + m.group(1)
+
+    def _run():
+        global PIC_HOST
+        try:
+            req = urllib.request.Request(
+                static_host + '/vod_pc_static_kkdy/js/resourceDomainChecker.js',
+                headers={'User-Agent': UA})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                js = resp.read().decode('utf-8', 'ignore')
+            dm = re.search(r'domains:\s*\[\s*"(https://[^"]+)"', js)
+            if dm:
+                PIC_HOST = dm.group(1).rstrip('/')
+        except Exception:
+            pass
+
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+    except Exception:
+        pass
 
 
 def _parse_cards(html):
@@ -309,6 +348,7 @@ class Spider(_BaseSpider):
         m = re.search(r'/search\?k=[^"\']*?(?:&amp;|&)t=([A-Za-z0-9%+/=]+)', html or '')
         if m:
             self._t_token = m.group(1)
+        _learn_pic_host(html)
 
     # ------------------------------------------------------------------
     # 首页

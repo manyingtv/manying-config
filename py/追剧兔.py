@@ -194,7 +194,13 @@ class Spider(BaseSpider):
             ext = extend
         if ext.get('host'):
             self.host = str(ext['host']).rstrip('/')
-        self._probe_hosts()
+        # 域名探测放后台线程: 同步探要等整页拉完(海外实测约4秒)init才返回,
+        # 壳加载本站白等一趟, 且homeVideo还要再拉同一页。首个请求
+        # _fetch_text自带失败切域名兜底, 探测没跑完也不影响出列表。
+        try:
+            threading.Thread(target=self._probe_hosts, daemon=True).start()
+        except Exception:
+            pass
 
     def _probe_hosts(self):
         """启动时依次探测候选域名，谁能返回正常 HTML 就用谁。"""

@@ -9,6 +9,10 @@
 台湾/港澳/国际三组爬虫线，电视开VPN时点，其它测法不变。
 清单200认FLV/TS直流，国内线只复测502/403（并发2），
 坏台报告带主机名。
+2026-12-29用户令深检并入现有流程（不加卡）：测每条线时顺带
+分片内容分析查仅音轨/无视频包/疑似静止黑屏，报告单独成段。
+壳里无ffmpeg不能真抽帧：仅音轨/无视频包是分片确证，静止黑屏
+只能按视频码率极低判疑似，电视实看为准。
 """
 from __future__ import annotations
 import os, re, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
@@ -29,7 +33,7 @@ BAD_SEC = 15    # 能播但超这个秒数算坏线
 _lock = threading.Lock()
 _ysp_lock = threading.Lock()          # 央视投屏/直签串行，防连点冷却
 _state = {'running': False, 'scope': '', 'total': 0, 'done': 0,
-          'ok': 0, 'bad': [], 'slow': [], 'started': 0, 'finished': 0,
+          'ok': 0, 'bad': [], 'slow': [], 'deep': [], 'started': 0, 'finished': 0,
           'note': '没测：点全部验活或分组卡开始', 'txt_path': '', 'ver': '',
           'all_total': 0, 'skipped': 0, 'skipped_grp': 0,
           'skipped_self': 0, 'first_bad': 0,
@@ -148,11 +152,122 @@ def _skip_group(group):
     return any(k in (group or '') for k in ('台湾', '港澳', '国际'))
 
 
+
+# ---- 深检（分片内容分析，壳里无ffmpeg抽不了帧）----
+DEEP_LOW_KBPS = 60      # 视频码率低于此判疑似静止/黑屏（维护页/静止图码率极低）
+_VTYPES = {0x01, 0x02, 0x10, 0x1b, 0x24, 0x42, 0xea, 0xd1}
+_ATYPES = {0x03, 0x04, 0x0f, 0x11, 0x06, 0x81, 0x87, 0x8a}
+
+
+def _deep_ts(data, dur=0):
+    """TS分片分析：回 '' 正常 / 判定语。PMT看轨，包计数看视频包。"""
+    if not data or len(data) < 188 * 4:
+        return ''
+    off = 0
+    if data[0] != 0x47:
+        idx = data.find(b'\x47', 0, 1024)
+        if idx < 0 or idx + 188 >= len(data) or data[idx + 188] != 0x47:
+            return ''
+        off = idx
+    pmt_pids, v_pids, a_pids = set(), set(), set()
+    v_pkts = a_pkts = total = 0
+    i = off
+    while i + 188 <= len(data):
+        pkt = data[i:i + 188]
+        i += 188
+        if pkt[0] != 0x47:
+            continue
+        total += 1
+        pid = ((pkt[1] & 0x1f) << 8) | pkt[2]
+        afc = (pkt[3] >> 4) & 3
+        pos = 4
+        if afc in (2, 3):
+            pos += 1 + pkt[4]
+        if afc == 2 or pos >= 188:
+            continue
+        payload = pkt[pos:]
+        if pid == 0 and payload and payload[0] == 0:      # PAT
+            sec = payload[1:]
+            if len(sec) > 12:
+                end = 8 + (((sec[1] & 0x0f) << 8) | sec[2]) - 4
+                j = 8
+                while j + 4 <= min(end, len(sec)):
+                    prog = (sec[j] << 8) | sec[j + 1]
+                    ppid = ((sec[j + 2] & 0x1f) << 8) | sec[j + 3]
+                    if prog:
+                        pmt_pids.add(ppid)
+                    j += 4
+        elif pid in pmt_pids and payload and payload[0] == 0:  # PMT
+            sec = payload[1:]
+            if len(sec) > 12:
+                end = 3 + (((sec[1] & 0x0f) << 8) | sec[2])
+                info_len = ((sec[10] & 0x0f) << 8) | sec[11]
+                j = 12 + info_len
+                while j + 5 <= min(end - 4, len(sec)):
+                    st = sec[j]
+                    epid = ((sec[j + 1] & 0x1f) << 8) | sec[j + 2]
+                    es_len = ((sec[j + 3] & 0x0f) << 8) | sec[j + 4]
+                    if st in _VTYPES:
+                        v_pids.add(epid)
+                    elif st in _ATYPES:
+                        a_pids.add(epid)
+                    j += 5 + es_len
+        elif pid in v_pids:
+            v_pkts += 1
+        elif pid in a_pids:
+            a_pkts += 1
+    if total < 20:
+        return ''
+    if v_pids and not a_pids and v_pkts == 0:
+        return '无视频包'
+    if a_pids and not v_pids:
+        return '仅音轨'
+    if v_pids and v_pkts == 0 and a_pkts > 0:
+        return '无视频包(只有音频在走)'
+    if v_pids and dur and dur > 0:
+        # 样本是分片前段，按样本占比估视频码率：样本满512K且分片更长时
+        # 估算是下限，低于门槛才报疑似，误报方向保守
+        v_kbps = v_pkts * 188 * 8 / dur / 1000.0
+        if v_kbps < DEEP_LOW_KBPS:
+            return '疑似静止/黑屏(视频约%dkbps)' % int(v_kbps)
+    return ''
+
+
+def _deep_flv(data):
+    """FLV标签分析：只有音频标签判仅音轨，无视频标签判无画面。"""
+    if not data or data[:3] != b'FLV' or len(data) < 64:
+        return ''
+    pos = 9
+    if len(data) > 13:
+        pos += 4
+    v = a = 0
+    while pos + 11 <= len(data):
+        t = data[pos]
+        size = (data[pos + 1] << 16) | (data[pos + 2] << 8) | data[pos + 3]
+        if size > 4 * 1024 * 1024:
+            break
+        if t == 9:
+            v += 1
+        elif t == 8:
+            a += 1
+        pos += 11 + size + 4
+    if a and not v:
+        return '仅音轨'
+    if not v and not a:
+        return ''
+    return ''
+
+
+def _deep_stream(data, dur=0):
+    if data[:3] == b'FLV':
+        return _deep_flv(data)
+    return _deep_ts(data, dur)
+
 def _test_one(item):
     """测一条线：清单 -> (变体) -> 首分片。回 (好坏, 原因, 耗时)。"""
     group, name, url = item[0], item[1], item[2]
     if not url:
-        return False, '空地址', 0.0
+        return False, '空地址', 0.0, ''
     t0 = time.time()
     last = ''
     for attempt in (1, 2):            # 首403/502重试一次，仍坏才判坏
@@ -162,37 +277,39 @@ def _test_one(item):
             break
         if status in (200, 206):
             if _looks_stream(body):   # FLV/TS直流算活（轮播）
-                return True, '', time.time() - t0
+                return True, '', time.time() - t0, _deep_stream(body)
             return False, '清单%d %s' % (status, _body_kind(body)), \
-                time.time() - t0
+                time.time() - t0, ''
         last = '清单%s %s' % (status or '连不上', _clean_err(err))
         if status not in (403, 502, 0) or attempt == 2:
-            return False, last.rstrip(), time.time() - t0
+            return False, last.rstrip(), time.time() - t0, ''
         time.sleep(1)
     # 主清单先下变体，媒体清单直接拿分片
     if '#EXT-X-STREAM-INF' in txt:
         variant = _first_uri(txt, final)
         if not variant:
-            return False, '主清单无变体', time.time() - t0
+            return False, '主清单无变体', time.time() - t0, ''
         status, body, final, dt, err = _get(variant, timeout=8)
         txt = body.decode('utf-8', 'ignore')
         if status in (200, 206) and _looks_stream(body):
-            return True, '', time.time() - t0
+            return True, '', time.time() - t0, _deep_stream(body)
         if status not in (200, 206) or '#EXTM3U' not in txt[:2048]:
             why = ('变体清单%d %s' % (status, _body_kind(body))) \
                 if status in (200, 206) else \
                 ('变体清单%s %s' % (status or '连不上', _clean_err(err)))
-            return False, why.rstrip(), time.time() - t0
+            return False, why.rstrip(), time.time() - t0, ''
     seg = _first_uri(txt, final)
+    dur_m = re.search(r'#EXTINF:([0-9.]+)', txt)
+    seg_dur = float(dur_m.group(1)) if dur_m else 0
     if not seg:
-        return False, '清单无分片', time.time() - t0
-    status, body, final, dt, err = _get(seg, timeout=8, max_bytes=65536,
-                                        range_bytes=65536)
+        return False, '清单无分片', time.time() - t0, ''
+    status, body, final, dt, err = _get(seg, timeout=8, max_bytes=524288,
+                                        range_bytes=524288)
     if status not in (200, 206) or not body:
         return False, ('分片%s %s' % (status or '连不上',
                                       _clean_err(err))).rstrip(), \
-            time.time() - t0
-    return True, '', time.time() - t0
+            time.time() - t0, ''
+    return True, '', time.time() - t0, _deep_ts(body, seg_dur)
 
 
 def _test_guarded(item):
@@ -230,11 +347,12 @@ def _report_text():
                      % (t[0], t[1], t[2], t[3]))
         lines.append('验活完成 %s 共%d条线 实测%d '
                      '跳过%d(港澳台国际%d 自签线%d) 好%d '
-                     '真坏%d(首测坏%d 复测救回%d) 慢%d 用时%d秒 %s'
+                     '真坏%d(首测坏%d 复测救回%d) 深检%d 慢%d 用时%d秒 %s'
                      % (s['scope'], s['all_total'] or s['total'],
                         s['total'], s['skipped'], s['skipped_grp'],
                         s['skipped_self'], s['ok'], len(bad),
                         s['first_bad'], s['rescued'],
+                        len(s.get('deep') or []),
                         len(slow), int(s['finished'] - s['started']),
                         s['ver']))
     else:
@@ -244,10 +362,14 @@ def _report_text():
     if bad:
         lines.append('--- 坏台%d条 ---' % len(bad))
         lines += bad
+    deep = list(s.get('deep') or [])
+    if deep:
+        lines.append('--- 深检%d条(静止/黑屏/无画面/仅音轨) ---' % len(deep))
+        lines += deep
     if slow:
         lines.append('--- 慢台%d条(能播%d-%d秒，超%d秒算坏线) ---' % (len(slow), SLOW_SEC, BAD_SEC, BAD_SEC))
         lines += slow
-    if s['total'] and not s['running'] and not bad:
+    if s['total'] and not s['running'] and not bad and not (s.get('deep')):
         lines.append('全好，没有坏台')
     return '\n'.join(lines)
 
@@ -324,7 +446,7 @@ def _run(scope, group_filter=''):
                       total=len(items), all_total=len(items) + skipped,
                       skipped=skipped, skipped_grp=skipped_grp,
                       skipped_self=skipped_self, done=0, ok=0, bad=[],
-                      slow=[], first_bad=0, rescued=0,
+                      slow=[], deep=[], first_bad=0, rescued=0,
                       retest_total=0, retest_done=0, phase='首测',
                       started=time.time(), finished=0, txt_path='',
                       ver=('央视频道' + ver.group(1)) if ver else '',
@@ -349,7 +471,12 @@ def _run(scope, group_filter=''):
 
     bad_entries = []
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for item, (ok, why, cost) in zip(items, pool.map(_test_guarded, items)):
+        for item, (ok, why, cost, deep) in zip(items, pool.map(_test_guarded, items)):
+            if ok and deep:
+                with _lock:
+                    _state['deep'].append('%s %s %s 源%d %s %s' % (
+                        item[0], item[1], _comp_str(item), item[3], deep,
+                        _host_label(item[2])))
             with _lock:
                 _state['done'] += 1
             if ok and cost > BAD_SEC:
@@ -383,7 +510,7 @@ def _run(scope, group_filter=''):
         with ThreadPoolExecutor(max_workers=2) as pool:
             futs = [pool.submit(_retest, p) for p in retry_pairs]
             for fut in as_completed(futs):
-                (idx, entry), (ok, why, cost) = fut.result()
+                (idx, entry), (ok, why, cost, deep) = fut.result()
                 with _lock:
                     _state['retest_done'] += 1
                     if ok:
@@ -391,6 +518,12 @@ def _run(scope, group_filter=''):
                 if ok:
                     rescued_idx.add(idx)
                     _record_ok(entry[0], cost)
+                    if deep:
+                        with _lock:
+                            _state['deep'].append('%s %s %s 源%d %s %s' % (
+                                entry[0][0], entry[0][1],
+                                _comp_str(entry[0]), entry[0][3], deep,
+                                _host_label(entry[0][2])))
         with _lock:
             _state['bad'] = [_fmt(item, why, cost)
                              for i, (item, why, cost)

@@ -2,7 +2,7 @@
 # CLIFF
 # 后端：https://watchcliff.com（官方网页版接口）
 # 试验上站，成品下站。免费集现取签名 m3u8，付费集后端锁只标金币。
-# v3 首页纯种子零网络秒出+分类种子+海报代理缓存+播放选低码率防卡；SSLError自带unverified TLS1.2传输。
+# v4 回到v2已验通骨架修打不开：去掉v3大种子表，首页纯种子零网络，分类第一页种子秒出，海报代理缓存，播放选低码率。
 import json
 import re
 import sys
@@ -28,14 +28,11 @@ class Spider(Spider):
     _refreshing = set()
     _lock = threading.Lock()
     _genres = ['BL', 'Drama', 'Historical', 'Mystery', '로맨스']
+    _pic_cache = {}
     _seed = [{"slug": "no-way-out", "title": "NO WAY OUT", "posterUrl": "/api/assets/2fb4b24c-3db0-4c5e-8306-a013e9658b27", "episodeCount": 8, "year": 2026, "genres": ["BL"], "channel": {"name": "RIMO"}}, {"slug": "work-878d8b", "title": "亚当x夏娃", "posterUrl": "/api/assets/531b81aa-d46b-47dc-a33a-51dd223a17b1", "episodeCount": 5, "year": 2026, "genres": ["BL"], "channel": {"name": "Black Latte"}}, {"slug": "out-of-line", "title": "OUT OF LINE", "posterUrl": "/api/assets/0df6598e-092e-467a-b546-93a1963484de", "episodeCount": 5, "year": 2026, "genres": ["BL"], "channel": {"name": "CLIFF STUDIO"}}, {"slug": "work-5guuvs", "title": "侵蚀2", "posterUrl": "/api/assets/2fd2ebbf-5c66-44d6-a8e0-b64e600133ca", "episodeCount": 6, "year": 2026, "genres": ["BL"], "channel": {"name": "RIMO"}}, {"slug": "love-at-first-lie", "title": "始于初谎的爱恋", "posterUrl": "/api/assets/86685d02-f269-4353-b8e3-7a3b14598796", "episodeCount": 34, "year": 2026, "genres": ["BL"], "channel": {"name": "itsnormalla"}}, {"slug": "bedside-rivals", "title": "枕边对手", "posterUrl": "/api/assets/4b08104e-27d4-40c7-96a3-e996234eef40", "episodeCount": 3, "year": 2026, "genres": ["BL"], "channel": {"name": "WENSI"}}, {"slug": "buddy-bloody-my-buddy", "title": "BUDDY, BLOODY, MY BUDDY", "posterUrl": "/api/assets/3f83b924-6066-4e05-b765-cd3f527e3293", "episodeCount": 5, "year": 2026, "genres": ["BL"], "channel": {"name": "PRIME BEFORE DAWN"}}, {"slug": "minhaicore", "title": "Minh Ai Core Exclusive 밍아이코어 익스클루시브", "posterUrl": "/api/assets/d13f8e6d-b9f9-4b3c-b12e-c595448a9711", "episodeCount": 9, "year": 2026, "genres": ["BL"], "channel": {"name": "Minh Ai Core 밍아이코어"}}, {"slug": "work-003215", "title": "侵蚀", "posterUrl": "/api/assets/22dbe7d4-b25c-4930-96fa-c47f22f72319", "episodeCount": 7, "year": 2026, "genres": ["BL"], "channel": {"name": "RIMO"}}, {"slug": "call-my-bluff", "title": "CALL MY BLUFF", "posterUrl": "/api/assets/f076bba5-0547-44c1-b928-7c7e0402a6d1", "episodeCount": 8, "year": 2026, "genres": ["BL"], "channel": {"name": "CLIFF STUDIO"}}, {"slug": "last-call", "title": "LAST CALL", "posterUrl": "/api/assets/b6d696f1-fe90-4632-bbdc-1358731edf79", "episodeCount": 6, "year": 2026, "genres": ["BL"], "channel": {"name": "FLOTCAT"}}, {"slug": "return-the-favor", "title": "施惠", "posterUrl": "/api/assets/4cf47df6-6e15-4fee-a76b-51781dd6e8da", "episodeCount": 9, "year": 2026, "genres": ["BL"], "channel": {"name": "MOONLAN  FILM"}}, {"slug": "bare", "title": "BARE", "posterUrl": "/api/assets/db9b75df-98a1-4198-b5d3-be31cf345669", "episodeCount": 11, "year": 2026, "genres": ["BL"], "channel": {"name": "wuc-dc"}}, {"slug": "physical", "title": "肉体劳动契约关系", "posterUrl": "/api/assets/1cd73e8e-f357-4218-9b35-f4c3bcfa5e9d", "episodeCount": 11, "year": 2026, "genres": ["BL"], "channel": {"name": "D.FAULT in the COZY BIN"}}, {"slug": "xxdd", "title": "DO or DIE（镜外：绯簪）", "posterUrl": "/api/assets/dc12755a-cafb-4cdd-9221-a0e989aa5008", "episodeCount": 30, "year": 2026, "genres": ["BL"], "channel": {"name": "XXDD"}}, {"slug": "my-seat", "title": "MY SEAT", "posterUrl": "/api/assets/17843364-227a-47ac-b926-6eb692308fe0", "episodeCount": 16, "year": 2026, "genres": ["BL"], "channel": {"name": "BELLSCENE(벨씬)"}}, {"slug": "offside", "title": "OFFSIDE", "posterUrl": "/api/assets/8c0af970-cc9a-4cb9-acb5-849b8ac498d0", "episodeCount": 9, "year": 2026, "genres": ["BL"], "channel": {"name": "studio kiwi"}}, {"slug": "work-2l9wv2", "title": "CRACK", "posterUrl": "/api/assets/d6863c5f-4aa4-43c4-8063-32631662f4b1", "episodeCount": 6, "year": 2026, "genres": ["BL"], "channel": {"name": "NUOYE-ii"}}, {"slug": "work-h1d4n7", "title": "NOCTIS", "posterUrl": "/api/assets/c27b423a-8f95-4918-a3fa-0f221f2f4405", "episodeCount": 8, "year": 2026, "genres": ["BL"], "channel": {"name": "AILUB STUDIO"}}, {"slug": "work-qcy47q", "title": "出口EXIT", "posterUrl": "/api/assets/6bec6098-e1c2-4123-98b9-b329fe967557", "episodeCount": 24, "year": 2026, "genres": ["BL"], "channel": {"name": "Maruru"}}]
 
-    _seed_cat = {'popular': [{'slug': 'no-way-out', 'title': 'NO WAY OUT', 'posterUrl': '/api/assets/2fb4b24c-3db0-4c5e-8306-a013e9658b27', 'episodeCount': 8, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'RIMO'}}, {'slug': 'work-878d8b', 'title': '亚当x夏娃', 'posterUrl': '/api/assets/531b81aa-d46b-47dc-a33a-51dd223a17b1', 'episodeCount': 5, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'Black Latte'}}, {'slug': 'out-of-line', 'title': 'OUT OF LINE', 'posterUrl': '/api/assets/0df6598e-092e-467a-b546-93a1963484de', 'episodeCount': 5, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'CLIFF STUDIO'}}, {'slug': 'work-5guuvs', 'title': '侵蚀2', 'posterUrl': '/api/assets/2fd2ebbf-5c66-44d6-a8e0-b64e600133ca', 'episodeCount': 6, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'RIMO'}}, {'slug': 'love-at-first-lie', 'title': '始于初谎的爱恋', 'posterUrl': '/api/assets/86685d02-f269-4353-b8e3-7a3b14598796', 'episodeCount': 34, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'itsnormalla'}}, {'slug': 'bedside-rivals', 'title': '枕边对手', 'posterUrl': '/api/assets/4b08104e-27d4-40c7-96a3-e996234eef40', 'episodeCount': 3, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'WENSI'}}, {'slug': 'buddy-bloody-my-buddy', 'title': 'BUDDY, BLOODY, MY BUDDY', 'posterUrl': '/api/assets/3f83b924-6066-4e05-b765-cd3f527e3293', 'episodeCount': 5, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'PRIME BEFORE DAWN'}}, {'slug': 'minhaicore', 'title': 'Minh Ai Core Exclusive 밍아이코어 익스클루시브', 'posterUrl': '/api/assets/d13f8e6d-b9f9-4b3c-b12e-c595448a9711', 'episodeCount': 9, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'Minh Ai Core 밍아이코어'}}, {'slug': 'work-003215', 'title': '侵蚀', 'posterUrl': '/api/assets/22dbe7d4-b25c-4930-96fa-c47f22f72319', 'episodeCount': 7, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'RIMO'}}, {'slug': 'call-my-bluff', 'title': 'CALL MY BLUFF', 'posterUrl': '/api/assets/f076bba5-0547-44c1-b928-7c7e0402a6d1', 'episodeCount': 8, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'CLIFF STUDIO'}}], 'updated': [{'slug': 'work-cpvntr', 'title': '我的搭档是爱神|Arrow & Thread', 'posterUrl': '/api/assets/e8b74bb1-e8a2-4fa7-a625-cb55e9b11f97', 'episodeCount': 3, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'missdavid'}}, {'slug': 'work-3nooej', 'title': '〈刻印〉 IMPRINT', 'posterUrl': '/api/assets/d29f8b02-0c89-45a6-ba39-74eba3061f85', 'episodeCount': 4, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'KROCKET'}}, {'slug': 'corss-the-line', 'title': 'CROSS THE LINE', 'posterUrl': '/api/assets/e0d06574-e3ee-4de6-98a1-321c75eef306', 'episodeCount': 1, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'CROSS THE LINE|边界之外'}}, {'slug': 'pure-obsession', 'title': '纯粹执念', 'posterUrl': '/api/assets/80652a0e-d232-443f-8249-29855f392674', 'episodeCount': 5, 'year': 2026, 'genres': ['BL'], 'channel': {'name': '성경김'}}, {'slug': 'side-effect', 'title': 'SIDE EFFECT', 'posterUrl': '/api/assets/b64035bc-bc62-404d-b018-726bcb9a6b0f', 'episodeCount': 8, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'whatif'}}, {'slug': 'off-guard', 'title': 'Off Guard', 'posterUrl': '/api/assets/ae5e1b15-fb11-4896-8708-7b86c448e084', 'episodeCount': 11, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'IJO'}}, {'slug': 'crunch-the-mint', 'title': 'Crunch the Mint', 'posterUrl': '', 'episodeCount': 24, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'Halomarg Studio'}}, {'slug': 'work-24wtmi', 'title': 'BLIND SPOT', 'posterUrl': '/api/assets/a307064d-f2d4-4043-8e28-53d006d507e6', 'episodeCount': 3, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'NOLLE'}}, {'slug': 'work-9ll93i', 'title': '下一句', 'posterUrl': '/api/assets/91e18d1c-fcdf-400a-8dc4-6b885badd35f', 'episodeCount': 19, 'year': 2026, 'genres': ['BL'], 'channel': {'name': '七月安'}}, {'slug': 'work-jms9sm', 'title': '교전 : ENGAGEMENT', 'posterUrl': '/api/assets/fa733eac-9871-47f5-87bd-b770c5c1ffe7', 'episodeCount': 5, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'MACAfilms'}}], 'BL': [{'slug': 'work-3nooej', 'title': '〈刻印〉 IMPRINT', 'posterUrl': '/api/assets/d29f8b02-0c89-45a6-ba39-74eba3061f85', 'episodeCount': 4, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'KROCKET'}}, {'slug': 'corss-the-line', 'title': 'CROSS THE LINE', 'posterUrl': '/api/assets/e0d06574-e3ee-4de6-98a1-321c75eef306', 'episodeCount': 1, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'CROSS THE LINE|边界之外'}}, {'slug': 'runren', 'title': 'RUN, REN', 'posterUrl': '/api/assets/b671a14b-767c-435a-9705-6c0406dd6eb6', 'episodeCount': 2, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'Donhanaa'}}, {'slug': 'work-sdd08c', 'title': 'The Forbidden Touch 唯你可触', 'posterUrl': '/api/assets/56593b30-d21c-4f83-869c-aa112e26fead', 'episodeCount': 17, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'ZH泓'}}, {'slug': 'detour', 'title': 'DETOUR', 'posterUrl': '/api/assets/fd0be941-ba10-4009-a724-5f8bf4d17507', 'episodeCount': 2, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'MUREMUR'}}, {'slug': 'work-24wtmi', 'title': 'BLIND SPOT', 'posterUrl': '/api/assets/a307064d-f2d4-4043-8e28-53d006d507e6', 'episodeCount': 3, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'NOLLE'}}, {'slug': 'byathread', 'title': '一线生机 [By a Thread]', 'posterUrl': '/api/assets/4faeeea0-b27b-4f0a-847c-bc40913d1510', 'episodeCount': 3, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'Corundum Tales'}}, {'slug': 'a-summer-in-blue', 'title': 'A SUMMER IN BLUE', 'posterUrl': '/api/assets/053bf9e3-1ef0-41c6-bcf8-ebe055b5ae54', 'episodeCount': 3, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'BLUVOID'}}, {'slug': 'work-ce8aac', 'title': '无面之夜 veil', 'posterUrl': '/api/assets/ff66dc2f-6aba-4a31-ad55-8e40c065476b', 'episodeCount': 3, 'year': 2026, 'genres': ['BL'], 'channel': {'name': '로베'}}, {'slug': 'the-last-prayer', 'title': 'THE LAST PRAYER', 'posterUrl': '/api/assets/45bd9bb4-df8e-4e02-b0ba-f477be0aa5ec', 'episodeCount': 1, 'year': 2026, 'genres': ['BL'], 'channel': {'name': 'NORTHFIELD PICTURES'}}], 'Drama': [{'slug': 'debut-or-deleted', 'title': '出道失败，数据将被删除', 'posterUrl': '/api/assets/43188fa8-0d96-41c8-a2d1-eee46a80b384', 'episodeCount': 2, 'year': 2026, 'genres': ['Drama'], 'channel': {'name': '무적함대'}}, {'slug': 'work-97bae1', 'title': '救赎少年', 'posterUrl': '/api/assets/f24c3b82-7479-4d76-a026-ace84e41bdeb', 'episodeCount': 8, 'year': 2026, 'genres': ['Drama'], 'channel': {'name': 'lobeCAT'}}], 'Historical': [{'slug': 'the-assassin-s-last-dance', 'title': '刺客的最后一支舞', 'posterUrl': '/api/assets/039bbcf3-5b7c-427d-9b38-de71aaa9b35f', 'episodeCount': 2, 'year': 2026, 'genres': ['Historical'], 'channel': {'name': 'Afterglow Studios'}}], 'Mystery': [{'slug': 'summererror', 'title': 'SUMMER ERROR', 'posterUrl': '/api/assets/251f3037-e1f0-492e-b57d-29a7b4bdd82d', 'episodeCount': 4, 'year': 2026, 'genres': ['Mystery'], 'channel': {'name': 'CHARNA'}}, {'slug': 'work-752462', 'title': '禁忌男鬼（MY TABOO GHOST）第二季', 'posterUrl': '/api/assets/db2d694d-6218-40c9-9988-d23d55208b46', 'episodeCount': 8, 'year': 2026, 'genres': ['Mystery'], 'channel': {'name': '黑化的老六'}}], '로맨스': [{'slug': 'after-work-us', 'title': '下班后的我们', 'posterUrl': '/api/assets/c9f1d2c6-99bd-43f9-9458-3e69f7b73049', 'episodeCount': 0, 'year': 2026, 'genres': ['BL', '로맨스'], 'channel': {'name': 'GAMBIT STUDIO'}}]}
-    _seed_total = {'popular': 142, 'updated': 132, 'BL': 134, 'Drama': 2, 'Historical': 1, 'Mystery': 2, '로맨스': 1}
-    _pic_cache = {}
-
     def init(self, extend=''):
-        pass  # 首页纯种子零网络, 不预拉不占带宽
+        pass  # 零网络, 首页纯种子秒出
 
     def getName(self):
         return 'CLIFF'
@@ -74,12 +71,7 @@ class Spider(Spider):
                     data=b'{}' if method == 'POST' else None, method=method)
                 with urllib.request.urlopen(req, timeout=timeout,
                                             context=self._ctx(tls12)) as r:
-                    try:
-                        body = r.read()
-                    except Exception as e:
-                        body = getattr(e, 'partial', b'') or b''
-                        if not body:
-                            raise
+                    body = r.read()
                 if body[:2] == b'\x1f\x8b':
                     body = _gz.decompress(body)
                 return json.loads(body.decode('utf-8', 'ignore'))
@@ -177,34 +169,31 @@ class Spider(Spider):
         return {'class': classes, 'list': self.homeVideoContent()['list']}
 
     def homeVideoContent(self):
-        works = self._seed_cat.get('updated') or self._seed
-        return {'list': [self._vod(w) for w in works]}
+        return {'list': [self._vod(w) for w in self._seed[:10]]}
 
     def categoryContent(self, tid, pg, filter, extend):
         pg = max(1, int(pg or 1))
         if tid == 'recent':
-            params, seed_key = {'sort': 'updated'}, 'updated'
+            params = {'sort': 'updated'}
         elif str(tid).startswith('genre:'):
-            params, seed_key = {'genre': str(tid)[6:]}, str(tid)[6:]
+            params = {'genre': str(tid)[6:]}
         else:
-            params, seed_key = {'sort': 'popular'}, 'popular'
+            params = {'sort': 'popular'}
         key = (tuple(sorted(params.items())), (pg - 1) * 10)
         hit = self._cache.get(key)
         if hit and time.time() - hit[0] < 600:
             works = hit[1].get('works') or []
             total = hit[1].get('total') or len(works)
         elif pg == 1:
-            # 分类种子秒出, 后台延迟刷新供下次进入, 不堵首屏和海报
-            self._bg_refresh(params, 0, delay=3)
-            works = self._seed_cat.get(seed_key) or self._seed
-            total = self._seed_total.get(seed_key) or len(works)
+            self._bg_refresh(params, 0, delay=5)
+            works, total = self._seed[:10], 142
         else:
             try:
                 data = self._page(params, (pg - 1) * 10)
                 works = data.get('works') or []
                 total = data.get('total') or len(works)
             except Exception:
-                works, total = [], self._seed_total.get(seed_key) or 0
+                works, total = [], 142
         return {'list': [self._vod(w) for w in works], 'page': pg,
                 'pagecount': max(1, (total + 9) // 10), 'total': total}
 
@@ -226,7 +215,7 @@ class Spider(Spider):
         slug = str(slug or '').strip()
         try:
             from urllib.parse import quote
-            data = self._req('/api/works/%s?locale=zh-Hans' % quote(slug), timeout=6).get('data') or {}
+            data = self._req('/api/works/%s?locale=zh-Hans' % quote(slug), timeout=6, max_hosts=2).get('data') or {}
             if not data.get('work'):
                 raise Exception('no work')
         except Exception as e:

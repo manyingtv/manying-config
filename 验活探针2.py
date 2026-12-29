@@ -13,6 +13,8 @@
 分片内容分析查仅音轨/无视频包/疑似静止黑屏，报告单独成段。
 壳里无ffmpeg不能真抽帧：仅音轨/无视频包是分片确证，静止黑屏
 只能按视频码率极低判疑似，电视实看为准。
+2026-12-29修地址后缀编码bug：成品线带 $LR•IPV4 类备注后缀，
+请求前剥掉并编码非ASCII，不再误报 UnicodeEncodeError。
 """
 from __future__ import annotations
 import os, re, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
@@ -40,7 +42,17 @@ _state = {'running': False, 'scope': '', 'total': 0, 'done': 0,
           'rescued': 0, 'retest_total': 0, 'retest_done': 0, 'phase': ''}
 
 
+def _clean_url(url):
+    """请求前清理地址：剥 $备注后缀（如 $LR•IPV4、#$LR•IPV4•8『线路2』），
+    非ASCII编码。只剥含非ASCII的 $ 后缀，签名地址里的 $ 不动。"""
+    url = (url or '').strip()
+    url = re.sub(r'\$[^$]*[^\x00-\x7f][^$]*$', '', url).strip()
+    url = re.sub(r'#.*[^\x00-\x7f].*$', '', url).rstrip('#')
+    return urllib.parse.quote(url, safe=":/?#[]@!$&'()*+,;=%-._~")
+
+
 def _get(url, timeout=8, max_bytes=262144, range_bytes=0):
+    url = _clean_url(url)
     headers = {'User-Agent': UA, 'Accept-Encoding': 'identity'}
     if range_bytes:
         headers['Range'] = 'bytes=0-%d' % (range_bytes - 1)

@@ -5,7 +5,9 @@
 # 2026-12-29 电视有分类没资源：超时8秒放宽20秒+重试一次，分类失败出诊断卡写明错误。
 # 2026-12-29 电视诊断卡 HTTPSConnectionPool 连不上：多路回退
 # https:60425→http:60425→https:443→http:80→rrsp.wang 同四路，每路6秒，
-# 通的那路记住后续直用；全失败诊断卡逐路写错误。源头无新域名版本。
+# 通的那路记住后续直用；全失败诊断卡逐路写错误。
+# 2026-12-29 自己挖app包resources.arsc：3个domain.json配置地址明文，
+# 现返回https://duoduoshipin.vip。运行时拉配置拿现行域名排前，旧后端垫底。
 import json
 import re
 import sys
@@ -19,8 +21,17 @@ PARSE_HOSTS = ('iqiyi.com', 'v.qq.com', 'youku.com', 'mgtv.com', 'bilibili.com')
 
 
 class Spider(Spider):
-    host = 'https://rrsp-api.kejiqianxian.com:60425'
+    host = 'https://duoduoshipin.vip'
+    domain_urls = [
+        'http://api.renren.fan/domain.json',
+        'http://118.89.209.131/domain.json',
+        'http://q1qfxuqzr.sabkt.gdipper.com/domain.json',
+    ]
     hosts = [
+        'https://duoduoshipin.vip',
+        'https://api.duoduoshipin.vip',
+        'http://duoduoshipin.vip',
+        'https://duoduoshipin.vip:60425',
         'https://rrsp-api.kejiqianxian.com:60425',
         'http://rrsp-api.kejiqianxian.com:60425',
         'https://rrsp-api.kejiqianxian.com',
@@ -56,7 +67,27 @@ class Spider(Spider):
     def getName(self):
         return '人人剧场'
 
+    def _refresh_domain(self):
+        if getattr(self, '_domain_done', False):
+            return
+        self._domain_done = True
+        for url in self.domain_urls:
+            try:
+                resp = self.get(url, headers={'User-Agent': 'rrsp.wang'}, timeout=4)
+                cfg = resp.json()
+                item = cfg[0] if isinstance(cfg, list) and cfg else cfg
+                domain = str(item.get('domain') or '').strip()
+                scheme = str(item.get('scheme') or 'https://')
+                if domain:
+                    new = [scheme + domain, 'https://api.' + domain,
+                           'http://' + domain, scheme + domain + ':60425']
+                    self.hosts = new + [h for h in self.hosts if h not in new]
+                    return
+            except Exception:
+                continue
+
     def _post(self, path, payload):
+        self._refresh_domain()
         routes = ([self._ok_host] if self._ok_host else []) + \
             [h for h in self.hosts if h != self._ok_host]
         errs = []

@@ -390,7 +390,7 @@
   },
   {
    "key": "auto_人人剧场",
-   "name": "🐍人人剧场123[py]",
+   "name": "🐍人人剧场1[py]",
    "type": 3,
    "api": "./py/人人剧场.py",
    "searchable": 1,
@@ -399,7 +399,7 @@
   },
   {
    "key": "auto_CLIFF",
-   "name": "🐍CLIFF123[py]",
+   "name": "🐍CLIFF1[py]",
    "type": 3,
    "api": "./py/CLIFF.py",
    "searchable": 1,

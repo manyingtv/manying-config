@@ -17,8 +17,9 @@
   与 versionName 去点后的 '3080' 恰好相同。
 - 证书指纹 MD5/SHA1：APK 签名证书 META-INF/CERT.RSA（CN=waibuzuanyong，v1+v2 签名）DER 字节的
   MD5/SHA1，大写十六进制——与 app 运行时 SignatureUtils 从自身证书现算的格式一致。
-- host https://vip1.hzhcbkj.cn：官方 az.txt 配置通道 2026-12-22 实拉 3 处一致返回
-  {"domain": 该 host, "enabled": true}（旧 http://juziappcc.hzhcbkj.cn 已下线，电视回 502）。
+- host https://juziappcc.hzhcbkj.cn：官方 az.txt 配置通道 2026-12-29 实拉 3 处一致返回
+  {"domain": 该 host, "enabled": true}（vip1.hzhcbkj.cn 源站已 502、会话握手拿不到；
+  域名在 vip1 与 juziappcc 之间轮换，换域名时先实拉 az.txt 定现行 host）。
   az.txt 通道地址（APK 内嵌加密配置 OSS_URLS 解密原文，换域名时先实拉这 5 条定新 host）：
   http://tenxuncos.gexuanyi.top/az.txt
   http://oss.gexuanyi.top/az.txt
@@ -428,7 +429,7 @@ APP_PKG = 'com.asjdhjhd.mgd.p3'                       # APK 包名 / 内嵌配�
 APP_VERSION = '3.0.8.0'                               # APK versionName（versionCode 3080）
 CERT_MD5 = '3A4A23871C21D1F00D75C58AB5F688F8'         # APK 签名证书 MD5（大写 hex）
 CERT_SHA1 = '8F2E5859B53F5F488F7021A07B7EFA62EB8FEDBD'  # APK 签名证书 SHA1（大写 hex）
-DEFAULT_HOST = 'https://vip1.hzhcbkj.cn'              # 官方 az.txt 2026-12-22 返回的现行 domain（旧 juziappcc 已下线回502）
+DEFAULT_HOST = 'https://juziappcc.hzhcbkj.cn'         # 官方 az.txt 2026-12-29 返回的现行 domain（vip1 源站502）
 BUILTIN_CFG = {
     'host': DEFAULT_HOST,
     'pkg': APP_PKG,

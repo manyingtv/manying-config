@@ -60,10 +60,17 @@ class Spider(Spider):
         self._cache[key] = (time.time(), data)
         return data
 
-    def _vod(self, w):
+    def _pic(self, w):
         pic = w.get('posterUrl') or w.get('heroUrl') or ''
         if pic.startswith('/'):
             pic = self.host + pic
+        if pic:
+            # 图片服务器拦无浏览器 UA 的请求(403)，壳加载 vod_pic 须带头
+            pic += '@User-Agent=%s@Referer=%s/' % (self.headers['User-Agent'], self.host)
+        return pic
+
+    def _vod(self, w):
+        pic = self._pic(w)
         ch = (w.get('channel') or {}).get('name') or ''
         remarks = '%s集' % w.get('episodeCount') if w.get('episodeCount') else ''
         if ch:
@@ -131,9 +138,7 @@ class Spider(Spider):
                 coins = acc.get('priceCoins')
                 label = '%s（%s金币）' % (name, coins) if coins else name + '（需解锁）'
                 eps.append('%s$locked:%s' % (label, ep.get('id')))
-        pic = w.get('posterUrl') or w.get('heroUrl') or ''
-        if pic.startswith('/'):
-            pic = self.host + pic
+        pic = self._pic(w)
         return {'list': [{
             'vod_id': w.get('slug'), 'vod_name': (w.get('title') or '').strip(),
             'vod_pic': pic, 'vod_year': w.get('year'),

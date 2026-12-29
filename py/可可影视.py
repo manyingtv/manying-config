@@ -156,6 +156,17 @@ class Spider(BaseSpider):
                 except Exception as e:
                     last = e
             time.sleep(0.6)
+        # 无SNI通道全失败时普通HTTPS兜底一次 (2026-12-29: 站点已上Akamai,
+        # 海外/云端无SNI直连IP拿不到本站; 家里无SNI能通时不会走到这里)
+        try:
+            req = urllib.request.Request(url, data=data, headers=HEADER)
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                body = resp.read()
+                if resp.headers.get('Content-Encoding') == 'gzip':
+                    body = gzip.decompress(body)
+                return body.decode('utf-8', 'ignore')
+        except Exception:
+            pass
         raise last
 
     def _parse_list(self, html):

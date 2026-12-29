@@ -2,7 +2,7 @@
 # CLIFF
 # 后端：https://watchcliff.com（官方网页版接口）
 # 试验上站，成品下站。免费集现取签名 m3u8，付费集后端锁只标金币。
-# v6 v5骨架+播放优化：选低码率(<=900k,480p)+清单分片走localProxy同路+CDN竞速+详情预取防卡；详情/海报超时域名回退照v5。
+# v7 探针版：首页第一卡「传输探针」点开一页报各传输变体真错误(壳fetch/urllib各TLS/裸socket/DNS/TCP/requests/http/海报)；其余照v6。试验站成品下站。
 import json
 import re
 import sys
@@ -88,6 +88,7 @@ class Spider(Spider):
 
     def _req(self, path, method='GET', timeout=8, max_hosts=5):
         last = None
+        errs = []
         hosts = [self.host] + [h for h in self.hosts if h != self.host]
         for host in hosts[:max_hosts]:
             url = host + path
@@ -99,6 +100,7 @@ class Spider(Spider):
                     return data
             except Exception as e:
                 last = e
+                errs.append('raw@%s %s:%s' % (host, type(e).__name__, str(e)[:50]))
             try:  # 壳fetch兜底
                 if method == 'POST':
                     resp = self.post(url, data='{}', headers=dict(
@@ -112,7 +114,8 @@ class Spider(Spider):
                     return data
             except Exception as e:
                 last = e
-        raise last or Exception('empty response')
+                errs.append('shell@%s %s:%s' % (host, type(e).__name__, str(e)[:50]))
+        raise Exception(' | '.join(errs[:4]) or 'empty response')
 
     def _bg_refresh(self, params, offset=0, delay=0):
         key = (tuple(sorted(params.items())), offset)
@@ -170,16 +173,22 @@ class Spider(Spider):
                 'vod_pic': pic, 'vod_remarks': remarks, 'vod_year': w.get('year')}
 
     def homeContent(self, filter):
-        classes = [{'type_id': 'all', 'type_name': '全部'},
+        classes = [{'type_id': 'probe', 'type_name': '传输探针'},
+                   {'type_id': 'all', 'type_name': '全部'},
                    {'type_id': 'recent', 'type_name': '最新更新'}]
         classes += [{'type_id': 'genre:' + g, 'type_name': g} for g in self._genres]
         return {'class': classes, 'list': self.homeVideoContent()['list']}
 
+    _probe_card = {'vod_id': 'probe', 'vod_name': '传输探针(点开一页报告)',
+                   'vod_pic': '', 'vod_remarks': 'CLIFF7诊断', 'vod_year': 2026}
+
     def homeVideoContent(self):
-        return {'list': [self._vod(w) for w in self._seed[:10]]}
+        return {'list': [dict(self._probe_card)] + [self._vod(w) for w in self._seed[:10]]}
 
     def categoryContent(self, tid, pg, filter, extend):
         pg = max(1, int(pg or 1))
+        if tid == 'probe':
+            return {'list': [dict(self._probe_card)], 'page': 1, 'pagecount': 1, 'total': 1}
         if tid == 'recent':
             params = {'sort': 'updated'}
         elif str(tid).startswith('genre:'):
@@ -220,6 +229,13 @@ class Spider(Spider):
     def detailContent(self, ids):
         slug = ids[0] if isinstance(ids, (list, tuple)) else ids
         slug = str(slug or '').strip()
+        if slug == 'probe':
+            lines = self._probe()
+            eps = ['%s$locked:probe' % re.sub(r'[$#]', ' ', ln) for ln in lines]
+            return {'list': [{'vod_id': 'probe', 'vod_name': '传输探针报告 CLIFF7',
+                              'vod_pic': '', 'vod_remarks': lines[0] if lines else '',
+                              'vod_content': '\n'.join(lines),
+                              'vod_play_from': '探针', 'vod_play_url': '#'.join(eps)}]}
         try:
             from urllib.parse import quote
             data = self._req('/api/works/%s?locale=zh-Hans' % quote(slug)).get('data') or {}
@@ -229,7 +245,7 @@ class Spider(Spider):
             seed = next((w for w in self._seed if w.get('slug') == slug), {})
             vod = self._vod(seed) if seed else {'vod_id': slug, 'vod_name': slug,
                                                 'vod_pic': '', 'vod_remarks': ''}
-            vod.update({'vod_content': '详情接口连不上（%s），开 VPN 再试' % type(e).__name__,
+            vod.update({'vod_content': '详情连不上 %s' % str(e)[:220],
                         'vod_play_from': 'CLIFF', 'vod_play_url': '连不上$locked:x'})
             return {'list': [vod]}
         w = data.get('work') or {}
@@ -264,6 +280,125 @@ class Spider(Spider):
             'vod_content': w.get('synopsis') or '',
             'vod_play_from': 'CLIFF', 'vod_play_url': '#'.join(eps),
         }]}
+
+
+    # ---- CLIFF7 传输探针: 一次打全变体, 一页报告, 不静默兜底 ----
+    def _probe(self):
+        import os
+        import platform
+        import socket
+        import ssl
+        import urllib.request
+        detail = '/api/works/no-way-out?locale=zh-Hans'
+        poster = 'https://api.watchcliff.com/api/assets/2fb4b24c-3db0-4c5e-8306-a013e9658b27'
+        env = 'py%s %s proxyenv=%s' % (
+            platform.python_version(), ssl.OPENSSL_VERSION.split()[1] if ssl.OPENSSL_VERSION else '?',
+            str(len([k for k in os.environ if 'proxy' in k.lower()]))+'个')
+        try:
+            env += ' getProxyUrl=有' if self.getProxyUrl() else ' getProxyUrl=空'
+        except Exception as e:
+            env += ' getProxyUrl=%s' % type(e).__name__
+
+        def ctx(mode):
+            c = ssl.create_default_context() if mode == 'verified' else ssl._create_unverified_context()
+            if mode in ('cur', 'tls12'):
+                try:
+                    c.set_ciphers('DEFAULT@SECLEVEL=1')
+                except Exception:
+                    pass
+                c.minimum_version = ssl.TLSVersion.TLSv1_2
+                c.maximum_version = ssl.TLSVersion.TLSv1_2
+            if mode == 'tls13':
+                c.minimum_version = ssl.TLSVersion.TLSv1_3
+                c.maximum_version = ssl.TLSVersion.TLSv1_3
+            if mode != 'noalpn':
+                try:
+                    c.set_alpn_protocols(['http/1.1'])
+                except Exception:
+                    pass
+            return c
+
+        def ur(url, mode):
+            req = urllib.request.Request(url, headers=self.headers)
+            with urllib.request.urlopen(req, timeout=6, context=ctx(mode)) as r:
+                body = r.read(65536)
+                return '%s %dB' % (r.status, len(body))
+
+        def shell(url):
+            resp = self.fetch(url, headers=self.headers, timeout=6)
+            return '%s %dB' % (getattr(resp, 'status_code', '?'), len(resp.content or b''))
+
+        def dns(host):
+            infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+            return ','.join(sorted({i[4][0] for i in infos}))[:60]
+
+        def tcp(host):
+            with socket.create_connection((host, 443), timeout=6) as sk:
+                return '连上 %s' % (sk.getpeername()[0],)
+
+        def sock_tls(host):
+            raw = socket.create_connection((host, 443), timeout=6)
+            with ctx('cur').wrap_socket(raw, server_hostname=host) as sk:
+                sk.sendall(('GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\nConnection: close\r\n\r\n'
+                            % (detail, host, self.headers['User-Agent'])).encode())
+                data = sk.recv(512)
+                return data.split(b'\r\n')[0].decode('utf-8', 'ignore')[:50]
+
+        def req_lib(url):
+            import requests
+            r = requests.get(url, headers=self.headers, timeout=6, verify=False)
+            return '%s %dB' % (r.status_code, len(r.content or b''))
+
+        def local_pic():
+            r = self.localProxy({'url': poster})
+            if not r:
+                raise Exception('localProxy回None')
+            return '%s %dB' % (r[0], len(r[2] or b''))
+
+        api = 'https://api.watchcliff.com'
+        bare = 'https://watchcliff.com'
+        tasks = [
+            ('DNS api', lambda: dns('api.watchcliff.com')),
+            ('DNS bare', lambda: dns('watchcliff.com')),
+            ('TCP443 api', lambda: tcp('api.watchcliff.com')),
+            ('TCP443 bare', lambda: tcp('watchcliff.com')),
+            ('壳fetch detail api', lambda: shell(api + detail)),
+            ('壳fetch detail bare', lambda: shell(bare + detail)),
+            ('ur当前TLS12 detail api', lambda: ur(api + detail, 'cur')),
+            ('ur默认TLS detail api', lambda: ur(api + detail, 'def')),
+            ('ur验证书 detail api', lambda: ur(api + detail, 'verified')),
+            ('urTLS13 detail api', lambda: ur(api + detail, 'tls13')),
+            ('urTLS12无ALPN detail api', lambda: ur(api + detail, 'noalpn')),
+            ('ur当前 detail bare', lambda: ur(bare + detail, 'cur')),
+            ('ur当前 detail www', lambda: ur('https://www.watchcliff.com' + detail, 'cur')),
+            ('ur当前 catalog api', lambda: ur(api + '/api/catalog?locale=zh-Hans&sort=popular&offset=0&limit=10', 'cur')),
+            ('ur当前 poster api', lambda: ur(poster, 'cur')),
+            ('裸socketTLS detail api', lambda: sock_tls('api.watchcliff.com')),
+            ('requests detail api', lambda: req_lib(api + detail)),
+            ('http80 detail bare', lambda: ur('http://watchcliff.com' + detail, 'def')),
+            ('localProxy poster', local_pic),
+        ]
+        results = {}
+
+        def run(name, fn):
+            t0 = time.time()
+            try:
+                results[name] = 'OK %.1fs %s' % (time.time() - t0, fn())
+            except Exception as e:
+                results[name] = 'ERR %.1fs %s:%s' % (
+                    time.time() - t0, type(e).__name__, str(e).replace('\n', ' ')[:70])
+
+        threads = [threading.Thread(target=run, args=t, daemon=True) for t in tasks]
+        t0 = time.time()
+        for t in threads:
+            t.start()
+        deadline = t0 + 28
+        for t in threads:
+            t.join(max(0, deadline - time.time()))
+        lines = ['CLIFF7探针 %.0fs %s' % (time.time() - t0, env)]
+        for name, _ in tasks:
+            lines.append('%s %s' % (name, results.get(name, 'ERR 超28s未回')))
+        return lines
 
     @staticmethod
     def _find_url(obj):

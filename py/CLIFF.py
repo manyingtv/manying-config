@@ -2,7 +2,7 @@
 # CLIFF
 # 后端：https://watchcliff.com（官方网页版接口）
 # 试验上站，成品下站。免费集现取签名 m3u8，付费集后端锁只标金币。
-# 分类写死+种子秒出+后台刷新；海报裸地址(实测无头200，拼@UA破图)；详情出集。
+# v2 分类写死+种子秒出+后台刷新；电视SSLError修：自带unverified TLS1.2传输+api/www/http回退，海报走localProxy同路。
 import json
 import re
 import sys
@@ -14,9 +14,10 @@ from base.spider import Spider  # noqa: E402
 
 
 class Spider(Spider):
-    host = 'https://watchcliff.com'
-    hosts = ['https://watchcliff.com', 'https://api.watchcliff.com',
-             'https://www.watchcliff.com']
+    host = 'https://api.watchcliff.com'
+    hosts = ['https://api.watchcliff.com', 'https://watchcliff.com',
+             'https://www.watchcliff.com', 'http://api.watchcliff.com',
+             'http://watchcliff.com']
     headers = {
         'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
         'Origin': 'https://watchcliff.com',
@@ -36,24 +37,74 @@ class Spider(Spider):
     def getName(self):
         return 'CLIFF'
 
-    def _req(self, path, method='GET', timeout=6):
+    def _ctx(self, tls12=False):
+        import ssl
+        ctx = ssl._create_unverified_context()
+        try:
+            ctx.set_ciphers('DEFAULT@SECLEVEL=1')
+        except Exception:
+            pass
+        if tls12:
+            try:
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+                ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+            except Exception:
+                pass
+        try:
+            ctx.set_alpn_protocols(['http/1.1'])
+        except Exception:
+            pass
+        return ctx
+
+    def _raw(self, url, method='GET', timeout=8):
+        # 自带传输绕开壳fetch的SSLError: unverified+TLS1.2优先, 再默认TLS
+        import gzip as _gz
+        import urllib.request
+        headers = dict(self.headers)
+        if method == 'POST':
+            headers['Content-Type'] = 'application/json'
+        last = None
+        for tls12 in (True, False):
+            try:
+                req = urllib.request.Request(
+                    url, headers=headers,
+                    data=b'{}' if method == 'POST' else None, method=method)
+                with urllib.request.urlopen(req, timeout=timeout,
+                                            context=self._ctx(tls12)) as r:
+                    body = r.read()
+                if body[:2] == b'\x1f\x8b':
+                    body = _gz.decompress(body)
+                return json.loads(body.decode('utf-8', 'ignore'))
+            except Exception as e:
+                last = e
+        raise last or Exception('raw fail')
+
+    def _req(self, path, method='GET', timeout=8):
         last = None
         hosts = [self.host] + [h for h in self.hosts if h != self.host]
         for host in hosts:
             url = host + path
-            for _ in range(1):
-                try:
-                    if method == 'POST':
-                        resp = self.post(url, data='{}', headers=dict(
-                            self.headers, **{'Content-Type': 'application/json'}), timeout=timeout)
-                    else:
-                        resp = self.fetch(url, headers=self.headers, timeout=timeout)
-                    data = resp.json()
-                    if data:
+            try:
+                data = self._raw(url, method, timeout)
+                if data:
+                    if host.startswith('https://'):
                         self.host = host
-                        return data
-                except Exception as e:
-                    last = e
+                    return data
+            except Exception as e:
+                last = e
+            try:  # 壳fetch兜底
+                if method == 'POST':
+                    resp = self.post(url, data='{}', headers=dict(
+                        self.headers, **{'Content-Type': 'application/json'}), timeout=timeout)
+                else:
+                    resp = self.fetch(url, headers=self.headers, timeout=timeout)
+                data = resp.json()
+                if data:
+                    if host.startswith('https://'):
+                        self.host = host
+                    return data
+            except Exception as e:
+                last = e
         raise last or Exception('empty response')
 
     def _bg_refresh(self, params, offset=0):
@@ -91,7 +142,13 @@ class Spider(Spider):
     def _pic(self, w):
         pic = w.get('posterUrl') or w.get('heroUrl') or ''
         if pic.startswith('/'):
-            pic = 'https://watchcliff.com' + pic
+            pic = 'https://api.watchcliff.com' + pic
+        if pic:
+            try:  # 海报走本机代理同路(unverified TLS), 壳直连SSL破图
+                from urllib.parse import quote
+                return self.getProxyUrl() + '&url=' + quote(pic, safe='')
+            except Exception:
+                pass
         return pic
 
     def _vod(self, w):
@@ -227,4 +284,23 @@ class Spider(Spider):
         pass
 
     def localProxy(self, param):
+        import urllib.request
+        from urllib.parse import unquote
+        url = unquote((param or {}).get('url') or '')
+        if 'watchcliff.com' not in url:
+            return None
+        for u in (url, url.replace('api.watchcliff.com', 'watchcliff.com')):
+            for tls12 in (True, False):
+                try:
+                    req = urllib.request.Request(u, headers=self.headers)
+                    with urllib.request.urlopen(req, timeout=15,
+                                                context=self._ctx(tls12)) as r:
+                        try:
+                            body = r.read()
+                        except Exception as e:  # IncompleteRead 用已读部分
+                            body = getattr(e, 'partial', b'') or b''
+                        if body:
+                            return [200, 'image/jpeg', body]
+                except Exception:
+                    continue
         return None

@@ -2,7 +2,7 @@
 # CLIFF
 # 后端：https://watchcliff.com（官方网页版接口）
 # 试验上站，成品下站。免费集现取签名 m3u8，付费集后端锁只标金币。
-# 首页种子秒出+后台并行刷新；裸域名最快排第一(www超时)；海报裸地址。
+# 分类写死+种子秒出+后台刷新；海报带UA/Referer头(服务器拦无头403)；详情出集。
 import json
 import re
 import sys
@@ -22,7 +22,6 @@ class Spider(Spider):
         'Origin': 'https://watchcliff.com',
         'Referer': 'https://watchcliff.com/',
         'Accept': 'application/json',
-        'Accept-Encoding': 'gzip',
     }
     _cache = {}
     _refreshing = set()
@@ -92,7 +91,9 @@ class Spider(Spider):
     def _pic(self, w):
         pic = w.get('posterUrl') or w.get('heroUrl') or ''
         if pic.startswith('/'):
-            pic = self.host + pic
+            pic = 'https://watchcliff.com' + pic
+        if pic:
+            pic += '@User-Agent=%s@Referer=https://watchcliff.com/' % self.headers['User-Agent']
         return pic
 
     def _vod(self, w):
@@ -210,7 +211,7 @@ class Spider(Spider):
             return {'jx': 0, 'parse': 0, 'url': ''}
         try:
             data = self._req('/api/episodes/%s/playback?locale=zh-Hans' % vid,
-                             method='POST')
+                             method='POST', timeout=15)
             url = self._find_url(data)
         except Exception:
             url = ''

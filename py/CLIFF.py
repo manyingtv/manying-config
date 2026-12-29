@@ -2,6 +2,7 @@
 # CLIFF
 # 后端：https://watchcliff.com（官方网页版接口）
 # 试验上站，成品下站。免费集现取签名 m3u8，付费集后端锁只标金币。
+# 首页走 sort 小包(35KB)+offset 分页，catalog 大包(228KB)易断不用；种子兜底防空列表。
 import json
 import re
 import sys
@@ -20,8 +21,9 @@ class Spider(Spider):
         'Accept': 'application/json',
         'Accept-Encoding': 'gzip',
     }
-    _cache = None
-    _cache_at = 0
+    _cache = {}
+    _genres = ['BL', 'Drama', 'Historical', 'Mystery', '로맨스']
+    _seed = [{"slug": "no-way-out", "title": "NO WAY OUT", "posterUrl": "/api/assets/2fb4b24c-3db0-4c5e-8306-a013e9658b27", "episodeCount": 8, "year": 2026, "genres": ["BL"], "channel": {"name": "RIMO"}}, {"slug": "work-878d8b", "title": "亚当x夏娃", "posterUrl": "/api/assets/531b81aa-d46b-47dc-a33a-51dd223a17b1", "episodeCount": 5, "year": 2026, "genres": ["BL"], "channel": {"name": "Black Latte"}}, {"slug": "out-of-line", "title": "OUT OF LINE", "posterUrl": "/api/assets/0df6598e-092e-467a-b546-93a1963484de", "episodeCount": 5, "year": 2026, "genres": ["BL"], "channel": {"name": "CLIFF STUDIO"}}, {"slug": "work-5guuvs", "title": "侵蚀2", "posterUrl": "/api/assets/2fd2ebbf-5c66-44d6-a8e0-b64e600133ca", "episodeCount": 6, "year": 2026, "genres": ["BL"], "channel": {"name": "RIMO"}}, {"slug": "love-at-first-lie", "title": "始于初谎的爱恋", "posterUrl": "/api/assets/86685d02-f269-4353-b8e3-7a3b14598796", "episodeCount": 34, "year": 2026, "genres": ["BL"], "channel": {"name": "itsnormalla"}}, {"slug": "bedside-rivals", "title": "枕边对手", "posterUrl": "/api/assets/4b08104e-27d4-40c7-96a3-e996234eef40", "episodeCount": 3, "year": 2026, "genres": ["BL"], "channel": {"name": "WENSI"}}, {"slug": "buddy-bloody-my-buddy", "title": "BUDDY, BLOODY, MY BUDDY", "posterUrl": "/api/assets/3f83b924-6066-4e05-b765-cd3f527e3293", "episodeCount": 5, "year": 2026, "genres": ["BL"], "channel": {"name": "PRIME BEFORE DAWN"}}, {"slug": "minhaicore", "title": "Minh Ai Core Exclusive 밍아이코어 익스클루시브", "posterUrl": "/api/assets/d13f8e6d-b9f9-4b3c-b12e-c595448a9711", "episodeCount": 9, "year": 2026, "genres": ["BL"], "channel": {"name": "Minh Ai Core 밍아이코어"}}, {"slug": "work-003215", "title": "侵蚀", "posterUrl": "/api/assets/22dbe7d4-b25c-4930-96fa-c47f22f72319", "episodeCount": 7, "year": 2026, "genres": ["BL"], "channel": {"name": "RIMO"}}, {"slug": "call-my-bluff", "title": "CALL MY BLUFF", "posterUrl": "/api/assets/f076bba5-0547-44c1-b928-7c7e0402a6d1", "episodeCount": 8, "year": 2026, "genres": ["BL"], "channel": {"name": "CLIFF STUDIO"}}, {"slug": "last-call", "title": "LAST CALL", "posterUrl": "/api/assets/b6d696f1-fe90-4632-bbdc-1358731edf79", "episodeCount": 6, "year": 2026, "genres": ["BL"], "channel": {"name": "FLOTCAT"}}, {"slug": "return-the-favor", "title": "施惠", "posterUrl": "/api/assets/4cf47df6-6e15-4fee-a76b-51781dd6e8da", "episodeCount": 9, "year": 2026, "genres": ["BL"], "channel": {"name": "MOONLAN  FILM"}}, {"slug": "bare", "title": "BARE", "posterUrl": "/api/assets/db9b75df-98a1-4198-b5d3-be31cf345669", "episodeCount": 11, "year": 2026, "genres": ["BL"], "channel": {"name": "wuc-dc"}}, {"slug": "physical", "title": "肉体劳动契约关系", "posterUrl": "/api/assets/1cd73e8e-f357-4218-9b35-f4c3bcfa5e9d", "episodeCount": 11, "year": 2026, "genres": ["BL"], "channel": {"name": "D.FAULT in the COZY BIN"}}, {"slug": "xxdd", "title": "DO or DIE（镜外：绯簪）", "posterUrl": "/api/assets/dc12755a-cafb-4cdd-9221-a0e989aa5008", "episodeCount": 30, "year": 2026, "genres": ["BL"], "channel": {"name": "XXDD"}}, {"slug": "my-seat", "title": "MY SEAT", "posterUrl": "/api/assets/17843364-227a-47ac-b926-6eb692308fe0", "episodeCount": 16, "year": 2026, "genres": ["BL"], "channel": {"name": "BELLSCENE(벨씬)"}}, {"slug": "offside", "title": "OFFSIDE", "posterUrl": "/api/assets/8c0af970-cc9a-4cb9-acb5-849b8ac498d0", "episodeCount": 9, "year": 2026, "genres": ["BL"], "channel": {"name": "studio kiwi"}}, {"slug": "work-2l9wv2", "title": "CRACK", "posterUrl": "/api/assets/d6863c5f-4aa4-43c4-8063-32631662f4b1", "episodeCount": 6, "year": 2026, "genres": ["BL"], "channel": {"name": "NUOYE-ii"}}, {"slug": "work-h1d4n7", "title": "NOCTIS", "posterUrl": "/api/assets/c27b423a-8f95-4918-a3fa-0f221f2f4405", "episodeCount": 8, "year": 2026, "genres": ["BL"], "channel": {"name": "AILUB STUDIO"}}, {"slug": "work-qcy47q", "title": "出口EXIT", "posterUrl": "/api/assets/6bec6098-e1c2-4123-98b9-b329fe967557", "episodeCount": 24, "year": 2026, "genres": ["BL"], "channel": {"name": "Maruru"}}]
 
     def init(self, extend=''):
         pass
@@ -32,7 +34,7 @@ class Spider(Spider):
     def _req(self, path, method='GET'):
         url = self.host + path
         last = None
-        for _ in range(5):
+        for _ in range(3):
             try:
                 if method == 'POST':
                     resp = self.post(url, data='{}', headers=dict(
@@ -40,24 +42,23 @@ class Spider(Spider):
                 else:
                     resp = self.fetch(url, headers=self.headers, timeout=15)
                 return resp.json()
-            except Exception as e:  # 连接偶断，重试
+            except Exception as e:
                 last = e
                 time.sleep(1)
         raise last
 
-    def _catalog(self):
-        if self._cache and time.time() - self._cache_at < 600:
-            return self._cache
-        data = self._req('/api/catalog?locale=zh-Hans').get('data') or {}
-        works = data.get('works') or data.get('recentWorks') or []
-        seen, uniq = set(), []
-        for w in works:
-            if w.get('slug') and w['slug'] not in seen:
-                seen.add(w['slug'])
-                uniq.append(w)
-        self._cache = (data, uniq)
-        self._cache_at = time.time()
-        return self._cache
+    def _page(self, params, offset=0):
+        key = (tuple(sorted(params.items())), offset)
+        hit = self._cache.get(key)
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+        from urllib.parse import quote
+        q = '&'.join('%s=%s' % (k, quote(str(v))) for k, v in params.items())
+        data = self._req('/api/catalog?locale=zh-Hans&%s&offset=%d&limit=10' % (q, offset)).get('data') or {}
+        if data.get('genres'):
+            self._genres = data['genres']
+        self._cache[key] = (time.time(), data)
+        return data
 
     def _vod(self, w):
         pic = w.get('posterUrl') or w.get('heroUrl') or ''
@@ -71,49 +72,47 @@ class Spider(Spider):
                 'vod_pic': pic, 'vod_remarks': remarks, 'vod_year': w.get('year')}
 
     def homeContent(self, filter):
-        classes = [{'type_id': 'all', 'type_name': '全部'},
-                   {'type_id': 'recent', 'type_name': '最新更新'}]
         try:
-            _, works = self._catalog()
-            genres = []
-            for w in works:
-                for g in w.get('genres') or []:
-                    if g not in genres:
-                        genres.append(g)
-            classes += [{'type_id': 'genre:' + g, 'type_name': g} for g in genres]
+            self._page({'sort': 'popular'}, 0)
         except Exception:
             pass
-        return {'class': classes}
+        classes = [{'type_id': 'all', 'type_name': '全部'},
+                   {'type_id': 'recent', 'type_name': '最新更新'}]
+        classes += [{'type_id': 'genre:' + g, 'type_name': g} for g in self._genres]
+        return {'class': classes, 'list': self.homeVideoContent()['list']}
 
     def homeVideoContent(self):
         return self.categoryContent('recent', 1, {}, {})
 
     def categoryContent(self, tid, pg, filter, extend):
+        pg = max(1, int(pg or 1))
+        if tid == 'recent':
+            params = {'sort': 'updated'}
+        elif str(tid).startswith('genre:'):
+            params = {'genre': str(tid)[6:]}
+        else:
+            params = {'sort': 'popular'}
         try:
-            data, works = self._catalog()
-            if tid == 'recent':
-                works = data.get('recentWorks') or works
-            elif str(tid).startswith('genre:'):
-                g = str(tid)[6:]
-                works = [w for w in works if g in (w.get('genres') or [])]
-            pg = int(pg or 1)
-            per = 30
-            page = works[(pg - 1) * per: pg * per]
-            return {'list': [self._vod(w) for w in page], 'page': pg,
-                    'pagecount': max(1, (len(works) + per - 1) // per),
-                    'total': len(works)}
+            data = self._page(params, (pg - 1) * 10)
+            works = data.get('works') or []
+            total = data.get('total') or len(works)
         except Exception:
-            return {'list': [], 'page': pg, 'pagecount': 1}
+            works, total = (self._seed, len(self._seed)) if pg == 1 else ([], 0)
+        return {'list': [self._vod(w) for w in works], 'page': pg,
+                'pagecount': max(1, (total + 9) // 10), 'total': total}
 
     def searchContent(self, key, quick, pg='1'):
+        pg = max(1, int(pg or 1))
         try:
-            _, works = self._catalog()
-            k = str(key).lower()
-            hit = [w for w in works if k in (w.get('title') or '').lower()
-                   or k in ((w.get('channel') or {}).get('name') or '').lower()]
-            return {'list': [self._vod(w) for w in hit], 'page': pg}
+            data = self._page({'q': key}, (pg - 1) * 10)
+            works = data.get('works') or []
+            total = data.get('total') or len(works)
         except Exception:
-            return {'list': [], 'page': pg}
+            k = str(key).lower()
+            works = [w for w in self._seed if k in (w.get('title') or '').lower()]
+            total = len(works)
+        return {'list': [self._vod(w) for w in works], 'page': pg,
+                'pagecount': max(1, (total + 9) // 10), 'total': total}
 
     def detailContent(self, ids):
         try:

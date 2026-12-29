@@ -26,7 +26,8 @@
   http://oss2.gexuanyi.top/az.txt
   https://1844283286.cdn.123clouddisk.com/1844283286/yybfyynb/az.txt
   https://1848463092.cdn.123clouddisk.com/1848463092/cct/az.txt
-  本文件只写死当前值，运行时不拉 az.txt；host 变更时可用 ext 覆盖（见 Spider.init）。
+  2026-12-29 起运行时自动跟随：会话/分类失败时拉 az.txt 拿现行 domain 换域名重试，
+  az 拉不到回退双写死域名轮换；种子首页秒出不变。ext 仍可覆盖 host（见 Spider.init）。
 - RSA 公钥 / h[0] / h[1]：APK 内嵌加密配置 HIJLKMO / 密钥碎片拼接 / SAFE_SECRET_KEY 的解密值，
   与旧 jar 硬编码值逐字一致（协议未换代）。
 """
@@ -430,6 +431,46 @@ APP_VERSION = '3.0.8.0'                               # APK versionName（versio
 CERT_MD5 = '3A4A23871C21D1F00D75C58AB5F688F8'         # APK 签名证书 MD5（大写 hex）
 CERT_SHA1 = '8F2E5859B53F5F488F7021A07B7EFA62EB8FEDBD'  # APK 签名证书 SHA1（大写 hex）
 DEFAULT_HOST = 'https://juziappcc.hzhcbkj.cn'         # 官方 az.txt 2026-12-29 返回的现行 domain（vip1 源站502）
+FALLBACK_HOSTS = ['https://juziappcc.hzhcbkj.cn', 'https://vip1.hzhcbkj.cn']  # 双域名轮换回退
+AZ_URLS = [  # 官方 az.txt 通道（APK 内嵌 OSS_URLS），顺序试、首个有效即用
+    'http://oss.gexuanyi.top/az.txt',
+    'http://oss2.gexuanyi.top/az.txt',
+    'http://tenxuncos.gexuanyi.top/az.txt',
+    'https://1844283286.cdn.123clouddisk.com/1844283286/yybfyynb/az.txt',
+    'https://1848463092.cdn.123clouddisk.com/1848463092/cct/az.txt',
+]
+_AZ_CACHE = {'host': '', 'at': 0.0}
+
+
+def _fetch_az_host(timeout=2.5):
+    """拉官方 az.txt 拿现行 domain，缓存 30 分钟；拉不到回 ''。"""
+    now = time.time()
+    if _AZ_CACHE['host'] and now - _AZ_CACHE['at'] < 1800:
+        return _AZ_CACHE['host']
+    for url in AZ_URLS:
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': UA})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                obj = json.loads(resp.read().decode('utf-8', 'replace'))
+            host = str(obj.get('domain') or '').rstrip('/')
+            if host.startswith('http'):
+                _AZ_CACHE['host'] = host
+                _AZ_CACHE['at'] = now
+                return host
+        except Exception:
+            continue
+    return ''
+
+
+def _host_candidates(current):
+    """候选顺序：当前域名 -> az 现行域名 -> 双写死域名，去重。"""
+    out = []
+    for h in [current, _fetch_az_host()] + FALLBACK_HOSTS:
+        h = str(h or '').rstrip('/')
+        if h.startswith('http') and h not in out:
+            out.append(h)
+    return out
+
 BUILTIN_CFG = {
     'host': DEFAULT_HOST,
     'pkg': APP_PKG,
@@ -702,6 +743,20 @@ class JuzhiClient(object):
             except Exception:
                 pass
         return fr, code, msg, ok
+
+    def handshake_auto(self, timeout=8):
+        """握手自动跟随域名：当前域名失败 -> 拉 az 换现行域名重试 ->
+        az 拉不到/仍失败则双写死域名逐个试。成功把 self.host 定在
+        能用的域名上。返回同 handshake_ex。"""
+        last = ({'status': None, 'err': '未执行'}, None, None, False)
+        for i, host in enumerate(_host_candidates(self.host)):
+            if host != self.host:
+                self.host = host
+                self.session_pub = ''
+            last = self.handshake_ex(timeout=timeout if i == 0 else min(timeout, 6))
+            if last[3]:
+                return last
+        return last
 
     # ---------- 业务接口 ----------
     def get_tag_cates(self, timeout=6):
@@ -1135,7 +1190,7 @@ class Spider(_BaseSpider):
             if client is None:
                 return
             if not self._session_valid():
-                _fr, _code, _m, ok = client.handshake_ex(timeout=10)
+                _fr, _code, _m, ok = client.handshake_auto(timeout=10)
                 if ok:
                     self._hs_time = time.time()
                     _SHARED['hs_at'] = self._hs_time
@@ -1177,7 +1232,7 @@ class Spider(_BaseSpider):
             if client is None:
                 return
             try:
-                info = client.get_tag_cates(timeout=25) or {}
+                info = self._tag_with_fallback(client, 25) or {}
                 cates = info.get('cates')
                 if cates:
                     classes, filters, tab_map = self._parse_config(cates)
@@ -1223,7 +1278,7 @@ class Spider(_BaseSpider):
         if self._session_valid():
             return client, {'cached': True, 'status': None, 'code': None,
                             'ok': True, 'err': ''}
-        fr, code, _msg, ok = client.handshake_ex(timeout=timeout)
+        fr, code, _msg, ok = client.handshake_auto(timeout=timeout)
         info = {'cached': False,
                 'status': fr.get('status') if fr else None,
                 'code': code, 'ok': ok,
@@ -1385,6 +1440,21 @@ class Spider(_BaseSpider):
                 pass
         return classes, filters, tab_map
 
+    def _tag_with_fallback(self, client, timeout):
+        """tag/list 失败（域名死）时换 az/回退域名重试，成功定 host。"""
+        info = client.get_tag_cates(timeout=timeout)
+        if info.get('cates'):
+            return info
+        if not (info.get('err') or (info.get('status') or 0) >= 400):
+            return info
+        for host in _host_candidates(client.host)[1:]:
+            client.host = host
+            client.session_pub = ''
+            info = client.get_tag_cates(timeout=min(timeout, 8))
+            if info.get('cates'):
+                break
+        return info
+
     def _ensure_tag(self, timeout=6):
         """取分类来源 tag/list（300s 实例缓存；壳每次新建 Spider 时
         自然失效）。返回 (classes, filters, tab_map, info)；失败时前
@@ -1399,7 +1469,7 @@ class Spider(_BaseSpider):
         if client is None:
             return [], {}, {}, {'status': None, 'err': '客户端构建失败',
                                 'cnt_reason': '客户端构建失败'}
-        info = client.get_tag_cates(timeout=timeout)
+        info = self._tag_with_fallback(client, timeout)
         cates = info.get('cates')
         if not cates:
             info['parsed_n'] = 0

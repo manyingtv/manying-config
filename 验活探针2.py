@@ -15,9 +15,10 @@
 只能按视频码率极低判疑似，电视实看为准。
 2026-12-29修地址后缀编码bug：成品线带 $LR•IPV4 类备注后缀，
 请求前剥掉并编码非ASCII，不再误报 UnicodeEncodeError。
-2026-12-29用户令转圈检测并入现有流程（不加卡）：真拉连续3个分片，
-查后续片404/断、序列停滞、实测速度，家里100多kbps能播，
-低于100kbps判转圈，报告转圈段列台名源几速度。
+2026-12-29用户令转圈改标准（不加卡）：先筛疑似（连续3片断片/
+序列停滞），疑似才复测，持续20秒窗口分片数据为0才判转圈；
+一片断不算，疑似只记报告。平均速度只记报告，100kbps取消作
+判定标准。电视实看误判前例后改。
 """
 from __future__ import annotations
 import os, re, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
@@ -34,7 +35,8 @@ UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
 YWZ_URL = 'http://127.0.0.1:18977/ywz.m3u'
 MERGED_URL = 'http://127.0.0.1:18977/merged.m3u'
 SLOW_SEC = 5    # 能播但超这个秒数进慢台
-STALL_MIN_KBPS = 100  # 转圈门槛：连续分片平均速度低于此判卡（家里100多kb能播，不用1M）
+# 平均速度只记报告，100kbps已取消作判定标准
+STALL_CONFIRM_SEC = 20  # 疑似复测窗口：整窗分片零数据才判转圈
 BAD_SEC = 15    # 能播但超这个秒数算坏线
 _lock = threading.Lock()
 _ysp_lock = threading.Lock()          # 央视投屏/直签串行，防连点冷却
@@ -321,40 +323,79 @@ def _seq_stalled(seq1, segs1, seq2, segs2, elapsed, seg_dur):
             and seg_dur > 0 and elapsed >= seg_dur)
 
 
+def _stall_confirm_zero(final, extra, window=None):
+    """疑似复测：持续拉流一个窗口，只数分片数据（清单不算）。
+    窗口内下到任何分片数据回 False；整窗零数据回 True。
+    下到数据立刻退出，正常线不拖时长，只有真零速等满窗口。"""
+    if window is None:
+        window = STALL_CONFIRM_SEC
+    deadline = time.time() + window
+    while True:
+        remain = deadline - time.time()
+        if remain <= 0:
+            return True
+        status, body, f2, dt, err = _get(final, timeout=min(5, remain),
+                                         extra=extra)
+        if status in (200, 206) and body:
+            txt = body.decode('utf-8', 'ignore')
+            if '#EXTM3U' in txt[:2048]:
+                _seq, segs = _segments(txt, f2)
+                if segs:
+                    remain = deadline - time.time()
+                    if remain <= 0:
+                        return True
+                    status, body, _f, dt, err = _get(
+                        segs[-1][0], timeout=min(5, remain),
+                        max_bytes=262144, range_bytes=262144, extra=extra)
+                    if (status in (200, 206) and body and not
+                            body[:200].decode('utf-8', 'ignore')
+                            .lstrip().startswith('<')):
+                        return False
+        remain = deadline - time.time()
+        if remain <= 0:
+            return True
+        time.sleep(min(1.0, remain))
+
+
 def _stall_check(txt, final, extra):
-    """转圈检测：连续拉最后3片测速+序列检查。回 '' 正常/判定语带速度。
-    首片已在主流程测过，这里专抓后续片断和整体太慢。"""
+    """转圈检测：先筛疑似（断片/序列停滞），疑似复测
+    20秒整窗零数据才判转圈。回 '' 正常/判定语。疑似带「疑似」字样，
+    报告转圈段分开列，不当真坏。"""
     seq, segs = _segments(txt, final)
     if len(segs) < 2:
         return ''
     t0 = time.time()
     total_b, total_t = 0, 0.0
+    suspect = ''
     for idx, (seg, _dur) in enumerate(segs[-3:]):
         status, body, _f, dt, err = _get(seg, timeout=10,
                                          max_bytes=262144,
                                          range_bytes=262144, extra=extra)
         if status not in (200, 206) or not body:
-            if idx > 0:
-                kbps = total_b * 8 / total_t / 1000.0 if total_t else 0
-                return '连续分片断(第%d片%s 约%dkbps)' % (
-                    idx + 1, status or '连不上', int(kbps))
-            return ''
+            if idx == 0:
+                return ''
+            suspect = '第%d片%s' % (idx + 1, status or '连不上')
+            break
         if body[:200].decode('utf-8', 'ignore').lstrip().startswith('<'):
-            if idx > 0:
-                return '连续分片断(第%d片HTML错误页)' % (idx + 1)
-            return ''
+            if idx == 0:
+                return ''
+            suspect = '第%d片HTML错误页' % (idx + 1)
+            break
         total_b += len(body)
         total_t += max(dt, 0.001)
     kbps = total_b * 8 / total_t / 1000.0 if total_t else 0
-    if kbps < STALL_MIN_KBPS:
-        return '转圈慢(约%dkbps<门槛%d)' % (int(kbps), STALL_MIN_KBPS)
-    status, body, final2, dt, err = _get(final, timeout=8, extra=extra)
-    if status in (200, 206):
-        seq2, segs2 = _segments(body.decode('utf-8', 'ignore'), final2)
-        seg_dur = max([d for _u, d in segs[-3:]] + [0.0])
-        if _seq_stalled(seq, segs, seq2, segs2, time.time() - t0, seg_dur):
-            return '序列停滞(seq%s->%s 约%dkbps)' % (seq, seq2, int(kbps))
-    return ''
+    if not suspect:
+        status, body, final2, dt, err = _get(final, timeout=8, extra=extra)
+        if status in (200, 206):
+            seq2, segs2 = _segments(body.decode('utf-8', 'ignore'), final2)
+            seg_dur = max([d for _u, d in segs[-3:]] + [0.0])
+            if _seq_stalled(seq, segs, seq2, segs2, time.time() - t0, seg_dur):
+                suspect = '序列停滞seq%s->%s' % (seq, seq2)
+    if not suspect:
+        return ''
+    if _stall_confirm_zero(final, extra):
+        return '转圈零速(疑似%s，复测%d秒零数据)' % (suspect, STALL_CONFIRM_SEC)
+    return '转圈疑似(%s，复测有数据不判死 约%dkbps)' % (suspect, int(kbps))
 
 
 def _test_one(item):
@@ -465,8 +506,8 @@ def _report_text():
         lines.append('--- 深检%d条(静止/黑屏/无画面/仅音轨) ---' % len(deep))
         lines += deep
     if stall:
-        lines.append('--- 转圈%d条(连续分片断/序列停滞/低于%dkbps) ---'
-                     % (len(stall), STALL_MIN_KBPS))
+        lines.append('--- 转圈%d条(复测%d秒零数据才判，疑似不判死) ---'
+                     % (len(stall), STALL_CONFIRM_SEC))
         lines += stall
     if slow:
         lines.append('--- 慢台%d条(能播%d-%d秒，超%d秒算坏线) ---' % (len(slow), SLOW_SEC, BAD_SEC, BAD_SEC))

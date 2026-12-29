@@ -2,10 +2,11 @@
 # CLIFF
 # 后端：https://watchcliff.com（官方网页版接口）
 # 试验上站，成品下站。免费集现取签名 m3u8，付费集后端锁只标金币。
-# 首页走 sort 小包(35KB)+offset 分页，catalog 大包(228KB)易断不用；种子兜底防空列表。
+# 首页种子秒出+后台并行刷新；裸域名最快排第一(www超时)；海报裸地址。
 import json
 import re
 import sys
+import threading
 import time
 
 sys.path.append('..')
@@ -14,6 +15,8 @@ from base.spider import Spider  # noqa: E402
 
 class Spider(Spider):
     host = 'https://watchcliff.com'
+    hosts = ['https://watchcliff.com', 'https://api.watchcliff.com',
+             'https://www.watchcliff.com']
     headers = {
         'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
         'Origin': 'https://watchcliff.com',
@@ -22,30 +25,56 @@ class Spider(Spider):
         'Accept-Encoding': 'gzip',
     }
     _cache = {}
+    _refreshing = set()
+    _lock = threading.Lock()
     _genres = ['BL', 'Drama', 'Historical', 'Mystery', '로맨스']
     _seed = [{"slug": "no-way-out", "title": "NO WAY OUT", "posterUrl": "/api/assets/2fb4b24c-3db0-4c5e-8306-a013e9658b27", "episodeCount": 8, "year": 2026, "genres": ["BL"], "channel": {"name": "RIMO"}}, {"slug": "work-878d8b", "title": "亚当x夏娃", "posterUrl": "/api/assets/531b81aa-d46b-47dc-a33a-51dd223a17b1", "episodeCount": 5, "year": 2026, "genres": ["BL"], "channel": {"name": "Black Latte"}}, {"slug": "out-of-line", "title": "OUT OF LINE", "posterUrl": "/api/assets/0df6598e-092e-467a-b546-93a1963484de", "episodeCount": 5, "year": 2026, "genres": ["BL"], "channel": {"name": "CLIFF STUDIO"}}, {"slug": "work-5guuvs", "title": "侵蚀2", "posterUrl": "/api/assets/2fd2ebbf-5c66-44d6-a8e0-b64e600133ca", "episodeCount": 6, "year": 2026, "genres": ["BL"], "channel": {"name": "RIMO"}}, {"slug": "love-at-first-lie", "title": "始于初谎的爱恋", "posterUrl": "/api/assets/86685d02-f269-4353-b8e3-7a3b14598796", "episodeCount": 34, "year": 2026, "genres": ["BL"], "channel": {"name": "itsnormalla"}}, {"slug": "bedside-rivals", "title": "枕边对手", "posterUrl": "/api/assets/4b08104e-27d4-40c7-96a3-e996234eef40", "episodeCount": 3, "year": 2026, "genres": ["BL"], "channel": {"name": "WENSI"}}, {"slug": "buddy-bloody-my-buddy", "title": "BUDDY, BLOODY, MY BUDDY", "posterUrl": "/api/assets/3f83b924-6066-4e05-b765-cd3f527e3293", "episodeCount": 5, "year": 2026, "genres": ["BL"], "channel": {"name": "PRIME BEFORE DAWN"}}, {"slug": "minhaicore", "title": "Minh Ai Core Exclusive 밍아이코어 익스클루시브", "posterUrl": "/api/assets/d13f8e6d-b9f9-4b3c-b12e-c595448a9711", "episodeCount": 9, "year": 2026, "genres": ["BL"], "channel": {"name": "Minh Ai Core 밍아이코어"}}, {"slug": "work-003215", "title": "侵蚀", "posterUrl": "/api/assets/22dbe7d4-b25c-4930-96fa-c47f22f72319", "episodeCount": 7, "year": 2026, "genres": ["BL"], "channel": {"name": "RIMO"}}, {"slug": "call-my-bluff", "title": "CALL MY BLUFF", "posterUrl": "/api/assets/f076bba5-0547-44c1-b928-7c7e0402a6d1", "episodeCount": 8, "year": 2026, "genres": ["BL"], "channel": {"name": "CLIFF STUDIO"}}, {"slug": "last-call", "title": "LAST CALL", "posterUrl": "/api/assets/b6d696f1-fe90-4632-bbdc-1358731edf79", "episodeCount": 6, "year": 2026, "genres": ["BL"], "channel": {"name": "FLOTCAT"}}, {"slug": "return-the-favor", "title": "施惠", "posterUrl": "/api/assets/4cf47df6-6e15-4fee-a76b-51781dd6e8da", "episodeCount": 9, "year": 2026, "genres": ["BL"], "channel": {"name": "MOONLAN  FILM"}}, {"slug": "bare", "title": "BARE", "posterUrl": "/api/assets/db9b75df-98a1-4198-b5d3-be31cf345669", "episodeCount": 11, "year": 2026, "genres": ["BL"], "channel": {"name": "wuc-dc"}}, {"slug": "physical", "title": "肉体劳动契约关系", "posterUrl": "/api/assets/1cd73e8e-f357-4218-9b35-f4c3bcfa5e9d", "episodeCount": 11, "year": 2026, "genres": ["BL"], "channel": {"name": "D.FAULT in the COZY BIN"}}, {"slug": "xxdd", "title": "DO or DIE（镜外：绯簪）", "posterUrl": "/api/assets/dc12755a-cafb-4cdd-9221-a0e989aa5008", "episodeCount": 30, "year": 2026, "genres": ["BL"], "channel": {"name": "XXDD"}}, {"slug": "my-seat", "title": "MY SEAT", "posterUrl": "/api/assets/17843364-227a-47ac-b926-6eb692308fe0", "episodeCount": 16, "year": 2026, "genres": ["BL"], "channel": {"name": "BELLSCENE(벨씬)"}}, {"slug": "offside", "title": "OFFSIDE", "posterUrl": "/api/assets/8c0af970-cc9a-4cb9-acb5-849b8ac498d0", "episodeCount": 9, "year": 2026, "genres": ["BL"], "channel": {"name": "studio kiwi"}}, {"slug": "work-2l9wv2", "title": "CRACK", "posterUrl": "/api/assets/d6863c5f-4aa4-43c4-8063-32631662f4b1", "episodeCount": 6, "year": 2026, "genres": ["BL"], "channel": {"name": "NUOYE-ii"}}, {"slug": "work-h1d4n7", "title": "NOCTIS", "posterUrl": "/api/assets/c27b423a-8f95-4918-a3fa-0f221f2f4405", "episodeCount": 8, "year": 2026, "genres": ["BL"], "channel": {"name": "AILUB STUDIO"}}, {"slug": "work-qcy47q", "title": "出口EXIT", "posterUrl": "/api/assets/6bec6098-e1c2-4123-98b9-b329fe967557", "episodeCount": 24, "year": 2026, "genres": ["BL"], "channel": {"name": "Maruru"}}]
 
     def init(self, extend=''):
-        pass
+        self._bg_refresh({'sort': 'updated'}, 0)
+        self._bg_refresh({'sort': 'popular'}, 0)
 
     def getName(self):
         return 'CLIFF'
 
-    def _req(self, path, method='GET'):
-        url = self.host + path
+    def _req(self, path, method='GET', timeout=6):
         last = None
-        for _ in range(3):
+        hosts = [self.host] + [h for h in self.hosts if h != self.host]
+        for host in hosts:
+            url = host + path
+            for _ in range(1):
+                try:
+                    if method == 'POST':
+                        resp = self.post(url, data='{}', headers=dict(
+                            self.headers, **{'Content-Type': 'application/json'}), timeout=timeout)
+                    else:
+                        resp = self.fetch(url, headers=self.headers, timeout=timeout)
+                    data = resp.json()
+                    if data:
+                        self.host = host
+                        return data
+                except Exception as e:
+                    last = e
+        raise last or Exception('empty response')
+
+    def _bg_refresh(self, params, offset=0):
+        key = (tuple(sorted(params.items())), offset)
+        with self._lock:
+            if key in self._refreshing:
+                return
+            hit = self._cache.get(key)
+            if hit and time.time() - hit[0] < 600:
+                return
+            self._refreshing.add(key)
+        def run():
             try:
-                if method == 'POST':
-                    resp = self.post(url, data='{}', headers=dict(
-                        self.headers, **{'Content-Type': 'application/json'}), timeout=15)
-                else:
-                    resp = self.fetch(url, headers=self.headers, timeout=15)
-                return resp.json()
-            except Exception as e:
-                last = e
-                time.sleep(1)
-        raise last
+                self._page(params, offset)
+            except Exception:
+                pass
+            finally:
+                with self._lock:
+                    self._refreshing.discard(key)
+        threading.Thread(target=run, daemon=True).start()
 
     def _page(self, params, offset=0):
         key = (tuple(sorted(params.items())), offset)
@@ -64,9 +93,6 @@ class Spider(Spider):
         pic = w.get('posterUrl') or w.get('heroUrl') or ''
         if pic.startswith('/'):
             pic = self.host + pic
-        if pic:
-            # 图片服务器拦无浏览器 UA 的请求(403)，壳加载 vod_pic 须带头
-            pic += '@User-Agent=%s@Referer=%s/' % (self.headers['User-Agent'], self.host)
         return pic
 
     def _vod(self, w):
@@ -79,17 +105,17 @@ class Spider(Spider):
                 'vod_pic': pic, 'vod_remarks': remarks, 'vod_year': w.get('year')}
 
     def homeContent(self, filter):
-        try:
-            self._page({'sort': 'popular'}, 0)
-        except Exception:
-            pass
+        self._bg_refresh({'sort': 'updated'}, 0)
+        self._bg_refresh({'sort': 'popular'}, 0)
         classes = [{'type_id': 'all', 'type_name': '全部'},
                    {'type_id': 'recent', 'type_name': '最新更新'}]
         classes += [{'type_id': 'genre:' + g, 'type_name': g} for g in self._genres]
         return {'class': classes, 'list': self.homeVideoContent()['list']}
 
     def homeVideoContent(self):
-        return self.categoryContent('recent', 1, {}, {})
+        hit = self._cache.get(((('sort', 'updated'),), 0))
+        works = (hit[1].get('works') or []) if hit else []
+        return {'list': [self._vod(w) for w in (works or self._seed)]}
 
     def categoryContent(self, tid, pg, filter, extend):
         pg = max(1, int(pg or 1))
@@ -122,10 +148,20 @@ class Spider(Spider):
                 'pagecount': max(1, (total + 9) // 10), 'total': total}
 
     def detailContent(self, ids):
+        slug = ids[0] if isinstance(ids, (list, tuple)) else ids
+        slug = str(slug or '').strip()
         try:
-            data = self._req('/api/works/%s?locale=zh-Hans' % ids[0]).get('data') or {}
-        except Exception:
-            return {'list': []}
+            from urllib.parse import quote
+            data = self._req('/api/works/%s?locale=zh-Hans' % quote(slug)).get('data') or {}
+            if not data.get('work'):
+                raise Exception('no work')
+        except Exception as e:
+            seed = next((w for w in self._seed if w.get('slug') == slug), {})
+            vod = self._vod(seed) if seed else {'vod_id': slug, 'vod_name': slug,
+                                                'vod_pic': '', 'vod_remarks': ''}
+            vod.update({'vod_content': '详情接口连不上（%s），开 VPN 再试' % type(e).__name__,
+                        'vod_play_from': 'CLIFF', 'vod_play_url': '连不上$locked:x'})
+            return {'list': [vod]}
         w = data.get('work') or {}
         eps = []
         for ep in (data.get('episodes') or []) + (data.get('specials') or []):

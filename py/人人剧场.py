@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 # 人人剧场
 # 后端：https://rrsp-api.kejiqianxian.com:60425（源头现成 py 同后端）
-# 海外沙箱该端口空回复/超时，家里电视为准。
+# 海外沙箱该端口空回复/超时，家里电视为准。电视开VPN走海外节点也会被封，须直连。
+# 2026-12-29 电视有分类没资源：超时8秒放宽20秒+重试一次，分类失败出诊断卡写明错误。
 import json
 import re
 import sys
@@ -22,6 +23,12 @@ class Spider(Spider):
         'Content-Type': 'application/json',
         'accept-language': 'zh-CN',
         'origin': '*',
+        'sec-fetch-dest': 'empty',
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-site': 'cross-site',
+        'sec-ch-ua': '"Not_A Brand";v="8", "Chromium";v="120"',
+        'sec-ch-ua-mobile': '?0',
+        'sec-ch-ua-platform': '"Windows"',
     }
     classes = [
         ('1', '电影'), ('2', '电视剧'), ('3', '综艺'), ('5', '动漫'),
@@ -35,9 +42,15 @@ class Spider(Spider):
         return '人人剧场'
 
     def _post(self, path, payload):
-        resp = self.post(self.host + path, data=json.dumps(payload),
-                         headers=self.headers, timeout=8, verify=False)
-        return resp.json()
+        last = None
+        for _ in range(2):
+            try:
+                resp = self.post(self.host + path, data=json.dumps(payload),
+                                 headers=self.headers, timeout=20, verify=False)
+                return resp.json()
+            except Exception as e:
+                last = e
+        raise last
 
     @staticmethod
     def _bad_text(text):
@@ -48,7 +61,7 @@ class Spider(Spider):
         return {'class': [{'type_id': i, 'type_name': n} for i, n in self.classes]}
 
     def homeVideoContent(self):
-        return self.categoryContent('6', 1, {}, {})
+        return self.categoryContent('', 1, {}, {})
 
     def categoryContent(self, tid, pg, filter, extend):
         try:
@@ -56,10 +69,19 @@ class Spider(Spider):
                 'type': str(tid), 'sort': 'vod_time', 'area': '', 'style': '',
                 'time': '', 'pay': '', 'page': pg, 'limit': '60',
             })['data']
-            return {'list': self._vods(data.get('list') or []),
+            vods = self._vods(data.get('list') or [])
+            if not vods:
+                vods = [self._diag('后端回了空列表')]
+            return {'list': vods,
                     'pagecount': data.get('pagecount', 1), 'page': pg}
-        except Exception:
-            return {'list': [], 'pagecount': 1, 'page': pg}
+        except Exception as e:
+            return {'list': [self._diag('%s: %s' % (type(e).__name__, str(e)[:80]))],
+                    'pagecount': 1, 'page': pg}
+
+    def _diag(self, msg):
+        return {'vod_id': 'diag', 'vod_name': '诊断:' + msg,
+                'vod_pic': '', 'vod_remarks': '后端 ' + self.host + ' 开VPN会被封,关VPN直连试',
+                'vod_year': ''}
 
     def searchContent(self, key, quick, pg='1'):
         if str(pg) != '1' or self._bad_text(key):

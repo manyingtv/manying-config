@@ -155,16 +155,6 @@
       "changeable": 0
     },
     {
-      "name": "🌍┃橘汁┃4 K",
-      "key": "AppPtbJuzhi",
-      "type": 3,
-      "api": "csp_AppPtbAmns",
-      "searchable": 1,
-      "quickSearch": 1,
-      "changeable": 1,
-      "ext": "Juzhi"
-    },
-    {
       "name": "🌍┃雪梨┃快速",
       "key": "AppPtbXpguo",
       "type": 3,

@@ -155,7 +155,7 @@
       "changeable": 0
     },
     {
-      "name": "🌍┃橘汁app┃4 K",
+      "name": "🌍┃橘汁┃4 K",
       "key": "AppPtbJuzhi",
       "type": 3,
       "api": "csp_AppPtbAmns",
@@ -165,7 +165,7 @@
       "ext": "Juzhi"
     },
     {
-      "name": "🌍┃雪梨app┃快速",
+      "name": "🌍┃雪梨┃快速",
       "key": "AppPtbXpguo",
       "type": 3,
       "api": "csp_AppPtbAmns",
@@ -175,7 +175,7 @@
       "ext": "Xpguo"
     },
     {
-      "name": "🌍┃热播app┃快速",
+      "name": "🌍┃热播┃快速",
       "key": "Rbys",
       "type": 3,
       "api": "csp_RbysAmns",
@@ -185,7 +185,7 @@
       "ext": "Rbys"
     },
     {
-      "name": "🌍┃杜北app┃快速",
+      "name": "🌍┃杜北┃快速",
       "key": "Dubk",
       "type": 3,
       "api": "csp_DubkAmns",
@@ -195,7 +195,7 @@
       "ext": "Dubk"
     },
     {
-      "name": "🌍┃荐片app┃快速",
+      "name": "🌍┃荐片┃快速",
       "key": "JPian",
       "type": 3,
       "api": "csp_JPianAmns",
@@ -205,7 +205,7 @@
       "ext": "JPian"
     },
     {
-      "name": "🌍┃韩剧app┃秒播",
+      "name": "🌍┃韩剧┃秒播",
       "key": "Hxq",
       "type": 3,
       "api": "csp_HxqAmns",
@@ -214,7 +214,7 @@
       "changeable": 1
     },
     {
-      "name": "🌍┃冬天app┃秒播",
+      "name": "🌍┃冬天┃秒播",
       "key": "NewGrV2",
       "type": 3,
       "api": "csp_NewGrV2Amns",
@@ -324,7 +324,7 @@
     },
     {
       "key": "auto_qmdj",
-      "name": "🐍七猫app[py]",
+      "name": "🐍七猫[py]",
       "type": 3,
       "api": "https://fastly.jsdelivr.net/gh/IY-CPU/IY@main/lib/qmdj.py",
       "searchable": 1,
@@ -333,7 +333,7 @@
     },
     {
       "key": "auto_西瓜",
-      "name": "🐍西瓜app[py]",
+      "name": "🐍西瓜[py]",
       "type": 3,
       "api": "https://meow.668yun.top/api/s/Kp2S08TE7dpIwYVKnJWyFPfdioM6FVTw/西瓜官方（有部分 4k）.py",
       "searchable": 1,
@@ -342,7 +342,7 @@
     },
     {
       "key": "auto_漫闪",
-      "name": "🐍漫闪app[py]",
+      "name": "🐍漫闪[py]",
       "type": 3,
       "api": "https://mpimg.cn/down.php/37a8852cebefc099a91b65fcccb5a375.py",
       "searchable": 1,
@@ -351,7 +351,7 @@
     },
     {
       "key": "auto_河豚",
-      "name": "🐍河豚app[py]",
+      "name": "🐍河豚[py]",
       "type": 3,
       "api": "https://clun.top/py/pufferfish.py",
       "searchable": 1,
@@ -360,7 +360,7 @@
     },
     {
       "key": "auto_文才影视",
-      "name": "🐍文才影视app[py]",
+      "name": "🐍文才影视[py]",
       "type": 3,
       "api": "https://clun.top/py/文才影视.py",
       "ext": {
@@ -372,7 +372,7 @@
     },
     {
       "key": "auto_山有木兮",
-      "name": "🐍山有木兮app[py]",
+      "name": "🐍山有木兮[py]",
       "type": 3,
       "api": "https://fastlink.cokey.xyz/f/p6rZcj/%E5%B1%B1%E6%9C%89%E6%9C%A8%E5%85%AE.py",
       "searchable": 1,

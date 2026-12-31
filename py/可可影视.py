@@ -63,6 +63,7 @@ CLASSES = [
 _SITE_HOST = urllib.parse.urlparse(HOST).hostname
 _SITE_PORT = 443
 _IP_CACHE = {'ips': [], 'ts': 0.0}
+_COOKIE = {'v': ''}  # antispider 验证 cookie (2026-12-31 分类页新增)
 
 
 def _resolve_ips(force=False):
@@ -98,6 +99,8 @@ def _fetch_via_ip(ip, path, data):
     conn = _NoSNIConn(ip, _SITE_PORT, timeout=10, context=ctx)
     headers = dict(HEADER)
     headers['Host'] = _SITE_HOST
+    if _COOKIE['v']:
+        headers['Cookie'] = _COOKIE['v']
     method = 'POST' if data is not None else 'GET'
     conn.request(method, path, body=data, headers=headers)
     resp = conn.getresponse()
@@ -132,6 +135,16 @@ class Spider(BaseSpider):
 
     # ---------- 基础请求 ----------
     def _fetch_text(self, url, data=None, tries=3):
+        # 2026-12-31: 分类页新增 antispider 验证, 先回一页 JS 让浏览器
+        # 设 _antispider cookie 再刷新; 程序照做: 记下 cookie 重拉一次。
+        html = self._fetch_text_once(url, data=data, tries=tries)
+        m = re.search(r"document\.cookie='(_antispider=[^;']+)", html)
+        if m and m.group(1) != _COOKIE['v']:
+            _COOKIE['v'] = m.group(1)
+            html = self._fetch_text_once(url, data=data, tries=tries)
+        return html
+
+    def _fetch_text_once(self, url, data=None, tries=3):
         """本站走 无SNI 直连 IP 通道; 其它地址退回普通请求。
         IP 失效 (站点换 IP) 时自动重解析再试。"""
         parsed = urllib.parse.urlparse(url)
@@ -159,7 +172,10 @@ class Spider(BaseSpider):
         # 无SNI通道全失败时普通HTTPS兜底一次 (2026-12-29: 站点已上Akamai,
         # 海外/云端无SNI直连IP拿不到本站; 家里无SNI能通时不会走到这里)
         try:
-            req = urllib.request.Request(url, data=data, headers=HEADER)
+            headers = dict(HEADER)
+            if _COOKIE['v']:
+                headers['Cookie'] = _COOKIE['v']
+            req = urllib.request.Request(url, data=data, headers=headers)
             with urllib.request.urlopen(req, timeout=12) as resp:
                 body = resp.read()
                 if resp.headers.get('Content-Encoding') == 'gzip':

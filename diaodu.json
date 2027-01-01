@@ -380,15 +380,6 @@
    "filterable": 1
   },
   {
-   "key": "auto_库克",
-   "name": "🐍库克[py]",
-   "type": 3,
-   "api": "https://pan.szfx.top/down.php/0c3d47e0fc18c4f792605869b341f64a.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
    "key": "auto_看客",
    "name": "🐍看客[py]",
    "type": 3,

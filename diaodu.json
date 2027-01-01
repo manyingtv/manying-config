@@ -1,5 +1,5 @@
 {
- "spider": "https://nos.netease.com/vcloud-statistic/nrtc/20d9be9e-6e7e-4810-b28a-5be787f56862.png;md5;dc6d6433008fb2f09b6ba75751a08591",
+ "spider": "https://nos.netease.com/vcloud-statistic/nrtc/10cb3c2a-a527-48fd-8d88-7710800f29c6.png;md5;88c8030abe7a46650902622c5538d09d",
  "sites": [
   {
    "key": "Douban",
@@ -327,15 +327,6 @@
    "name": "🐍七猫[py]",
    "type": 3,
    "api": "https://fastly.jsdelivr.net/gh/IY-CPU/IY@main/lib/qmdj.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_西瓜",
-   "name": "🐍西瓜[py]",
-   "type": 3,
-   "api": "https://meow.668yun.top/api/s/Kp2S08TE7dpIwYVKnJWyFPfdioM6FVTw/西瓜官方（有部分 4k）.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1

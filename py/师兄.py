@@ -316,8 +316,16 @@ _VIDEO_EXT = ('.m3u8', '.mp4', '.mkv', '.mov', '.flv', '.avi', '.ts')
 # filled by detailContent and consumed by playerContent.
 _ROUTES = {}
 
+# 官方 host 名单 (2027-01-01 拉日志端点 RSA 解出, appp.dsx.ac 已下线):
+# 主 host 失败自动切备用, 三条都实测能播。
+_HOSTS = [
+    'http://1.tianhongzhen.com/ndsx.php',
+    'http://app.arkplansuk.com/ndsx.php',
+    'http://app.zgwanyuan.com/ndsx.php',
+]
+
 _DEFAULT_EXT = {
-    'host': 'http://appp.dsx.ac/ndsx.php',
+    'host': _HOSTS[0],
     'version': '4.5.1',
     'version_number': '4501',
     'pk_id': 'com.ld.mcy.dk1',
@@ -440,17 +448,33 @@ class Spider(_BaseSpider):
             'data': payload_data,
             'csrf': int(time.time() * 1000),
         }
-        iv = os.urandom(16)
-        ct = aes_cbc_encrypt(self._key(), iv,
-                             json.dumps(payload, ensure_ascii=False).encode('utf-8'))
-        body = _b64url_encode(iv + ct)
-        text = self._http(self.p['host'] + '/v7/logs',
-                          data=body.encode('utf-8'),
-                          headers=self._api_headers(), timeout=25)
-        obj = self._decode_body(text)
-        if not isinstance(obj, dict) or _s(obj.get('code')) != '1':
-            raise ValueError('api code=%s' % _s(obj.get('code')) if isinstance(obj, dict) else 'api bad resp')
-        return obj
+        hosts = [self.p['host']] + [h for h in _HOSTS if h != self.p['host']]
+        last = None
+        for host in hosts:
+            iv = os.urandom(16)
+            ct = aes_cbc_encrypt(self._key(), iv,
+                                 json.dumps(payload, ensure_ascii=False).encode('utf-8'))
+            body = _b64url_encode(iv + ct)
+            try:
+                text = self._http(host + '/v7/logs',
+                                  data=body.encode('utf-8'),
+                                  headers=self._api_headers(), timeout=25)
+                obj = self._decode_body(text)
+            except Exception as e:
+                last = e
+                continue
+            if not isinstance(obj, dict) or _s(obj.get('code')) != '1':
+                last = ValueError('api code=%s' % _s(obj.get('code')) if isinstance(obj, dict) else 'api bad resp')
+                continue
+            # 分类空表是 host 咽气的样子 (2027-01-01 appp.dsx.ac 先空表后断连),
+            # 换下一条 host 再试; 真搜索无结果不误切。
+            if (method == 'search' and not _s(payload_data.get('text')).strip()
+                    and not obj.get('data')):
+                last = ValueError('empty list')
+                continue
+            self.p['host'] = host
+            return obj
+        raise last if last else ValueError('api all hosts failed')
 
     # -- protocol mapping ---------------------------------------------------
 

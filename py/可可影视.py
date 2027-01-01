@@ -96,7 +96,7 @@ def _fetch_via_ip(ip, path, data):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
-    conn = _NoSNIConn(ip, _SITE_PORT, timeout=10, context=ctx)
+    conn = _NoSNIConn(ip, _SITE_PORT, timeout=5, context=ctx)
     headers = dict(HEADER)
     headers['Host'] = _SITE_HOST
     if _COOKIE['v']:
@@ -108,11 +108,15 @@ def _fetch_via_ip(ip, path, data):
     enc = resp.headers.get('Content-Encoding') or ''
     status = resp.status
     conn.close()
-    if status >= 400:
-        raise IOError('HTTP %d' % status)
     if 'gzip' in enc:
-        body = gzip.decompress(body)
-    return body.decode('utf-8', 'ignore')
+        try:
+            body = gzip.decompress(body)
+        except Exception:
+            pass
+    text = body.decode('utf-8', 'ignore')
+    if status >= 400 and '_antispider=' not in text:
+        raise IOError('HTTP %d' % status)
+    return text
 
 
 class Spider(BaseSpider):
@@ -134,17 +138,19 @@ class Spider(BaseSpider):
         return False
 
     # ---------- 基础请求 ----------
-    def _fetch_text(self, url, data=None, tries=3):
+    def _fetch_text(self, url, data=None, tries=2):
         # 2026-12-31: 分类页新增 antispider 验证, 先回一页 JS 让浏览器
         # 设 _antispider cookie 再刷新; 程序照做: 记下 cookie 重拉一次。
         html = self._fetch_text_once(url, data=data, tries=tries)
         m = re.search(r"document\.cookie='(_antispider=[^;']+)", html)
-        if m and m.group(1) != _COOKIE['v']:
+        if m:
+            # 同值重发也要重拉一次: 已存 cookie 被拒时服务器重发同值,
+            # 旧逻辑不重试直接把验证页当分类页返回 (2027-01-01 修)
             _COOKIE['v'] = m.group(1)
             html = self._fetch_text_once(url, data=data, tries=tries)
         return html
 
-    def _fetch_text_once(self, url, data=None, tries=3):
+    def _fetch_text_once(self, url, data=None, tries=2):
         """本站走 无SNI 直连 IP 通道; 其它地址退回普通请求。
         IP 失效 (站点换 IP) 时自动重解析再试。"""
         parsed = urllib.parse.urlparse(url)
@@ -168,21 +174,34 @@ class Spider(BaseSpider):
                     return _fetch_via_ip(ip, path, data)
                 except Exception as e:
                     last = e
-            time.sleep(0.6)
+            if attempt < tries - 1:
+                time.sleep(0.6)
         # 无SNI通道全失败时普通HTTPS兜底一次 (2026-12-29: 站点已上Akamai,
         # 海外/云端无SNI直连IP拿不到本站; 家里无SNI能通时不会走到这里)
-        try:
-            headers = dict(HEADER)
-            if _COOKIE['v']:
-                headers['Cookie'] = _COOKIE['v']
-            req = urllib.request.Request(url, data=data, headers=headers)
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                body = resp.read()
-                if resp.headers.get('Content-Encoding') == 'gzip':
-                    body = gzip.decompress(body)
-                return body.decode('utf-8', 'ignore')
-        except Exception:
-            pass
+        # www 同 IP 同内容: 家里若只拦裸域名 SNI, www 这条能活 (2027-01-01)
+        for fb_url in (url.replace('://88yc.cc', '://www.88yc.cc', 1), url):
+            try:
+                headers = dict(HEADER)
+                if _COOKIE['v']:
+                    headers['Cookie'] = _COOKIE['v']
+                req = urllib.request.Request(fb_url, data=data, headers=headers)
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    body = resp.read()
+                    if resp.headers.get('Content-Encoding') == 'gzip':
+                        body = gzip.decompress(body)
+                    return body.decode('utf-8', 'ignore')
+            except urllib.error.HTTPError as e:
+                try:
+                    body = e.read()
+                    if e.headers.get('Content-Encoding') == 'gzip':
+                        body = gzip.decompress(body)
+                    text = body.decode('utf-8', 'ignore')
+                    if '_antispider=' in text:
+                        return text
+                except Exception:
+                    pass
+            except Exception:
+                pass
         raise last
 
     def _parse_list(self, html):

@@ -371,19 +371,19 @@
    "filterable": 1
   },
   {
-   "key": "auto_全看影院",
-   "name": "🐍全看影院[py]",
+   "key": "咖咖",
+   "name": "咖咖[py]",
    "type": 3,
-   "api": "https://mpimg.cn/down.php/dd661a252935cd30df6aa185e23d4488.py",
+   "api": "./py/咖咖.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1
   },
   {
    "key": "auto_追忆",
-   "name": "🐍追忆[py]",
+   "name": "追忆[py]",
    "type": 3,
-   "api": "https://mpimg.cn/down.php/021ae2677fd61b6c02ebbafe2cfcb7d7.py",
+   "api": "./py/追亿.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1

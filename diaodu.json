@@ -369,24 +369,6 @@
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1
-  },
-  {
-   "key": "咖咖",
-   "name": "咖咖[py]",
-   "type": 3,
-   "api": "./py/咖咖.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
-  },
-  {
-   "key": "auto_追忆",
-   "name": "追忆[py]",
-   "type": 3,
-   "api": "./py/追亿.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1
   }
  ],
  "lives": [
